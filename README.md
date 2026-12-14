@@ -275,7 +275,7 @@ Choose **Enable audio** at connection time and grant recording and screen captur
 ## Interface
 
 The phone UI has three tabs: **Connect** (status, the start button and a readiness checklist), **Settings** (screen
-behavior, car settings, language, updates, disclaimer) and **Diagnostics** (self-test, Bluetooth capture analysis, logs).
+behavior, car settings, language, disclaimer) and **Diagnostics** (self-test, Bluetooth capture analysis, logs).
 It follows the system light/dark theme. Screenshots come from an Android emulator, not a vehicle, and say nothing about
 vehicle compatibility.
 
@@ -290,22 +290,11 @@ vehicle compatibility.
 Dark theme: [Connect](docs/screenshots/ui-connect-dark.png), [Settings](docs/screenshots/ui-settings-dark.png),
 [Diagnostics](docs/screenshots/ui-diagnostics-dark.png), [Car display settings](docs/screenshots/ui-display-dark.png).
 
-## Check for updates
+## Manual upgrades
 
-Open **检查更新** in the Settings tab while parked and disconnected. The app checks
-[GitHub Releases](https://github.com/wangxso/mcarplay/releases), shows release notes,
-and lets you download an APK and open the Android installer. **Include previews**
-is enabled by default for this experimental project; disable it for stable releases only.
-Nothing is installed silently.
-
-Downloads are checked against SHA-256, package/version, Android compatibility and
-the installed signing certificate. A debug APK generally cannot receive a release-signed
-update. Older builds without a recorded release tag cannot order previews of the
-same base version; use the release page for those. The `remote` flavor is excluded
-from standard APK updates. The signed `v0.1.3` APK has been installed over the prior
-signed build on the test phone; the in-app download and system-installer flow still
-needs dedicated on-device acceptance.
-See [update behavior, limitations and acceptance checks](docs/UPDATES.md).
+The standard app does not check for, download or install updates. To upgrade, get a newer APK
+from a trusted source and install it through Android. The package name and signing certificate
+must match the installed app.
 
 ## Language and release notes
 
@@ -316,8 +305,7 @@ be compared with existing evidence.
 
 After each update, the first launch shows that version's release notes in the chosen
 language, taken from the `CHANGELOG.md` entry bundled into the APK (validation lines are
-omitted). A fresh install shows the disclaimer instead. The update page shows release
-notes in the chosen language as well.
+omitted). A fresh install shows the disclaimer instead.
 
 ## Connection troubleshooting
 

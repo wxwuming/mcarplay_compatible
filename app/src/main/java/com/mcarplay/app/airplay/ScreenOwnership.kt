@@ -29,13 +29,24 @@ internal class ScreenOwnership<C : Any>(
      * 触摸/iAP 消息（2026-11-01 审查）。密集请求合并：已有一条待执行时不再排队。
      *
      * 单线程 daemon、线程名 carplay-control-actions 由生产侧的 [ScreenOwnershipScheduling.executeControl] 提供。
+     * @constructor 保存待声明的资源动作；出队时复制为本次控制任务的快照。
+     * @param client 声明所绑定的客户端。
+     * @param requestKeyFrame 声明成功后是否需要新关键帧。
+     * @param retakeScreen 是否先让出再重新声明主屏。
+     * @param rebuildStream 是否请求重建主屏流。
+     * @param forcedRetry 是否合入回屏策略要求的一次强制重试。
      */
     private data class ModesAction<C : Any>(
+        /** 只合并同一客户端的请求。 */
         val client: C,
-        val reason: String,
+        /** 归属确认后补帧。 */
         var requestKeyFrame: Boolean,
+        /** 用户单独点选已归手机的主屏时，先临时让出。 */
         var retakeScreen: Boolean,
+        /** 出队时仍需复核是否已恢复。 */
         var rebuildStream: Boolean,
+        /** 显式重试独立于让屏标记，执行后不可再重试。 */
+        var forcedRetry: Boolean,
     )
 
     private val modesActionLock = Any()
@@ -158,17 +169,20 @@ internal class ScreenOwnership<C : Any>(
         takeBackRetried: Boolean = false,
     ) {
         val connectionGeneration = clients.generation(client)
+        val forcedRetry = takeBackRetried && rebuildStream
         val action =
             synchronized(modesActionLock) {
                 val pending = pendingModesAction
                 if (pending?.client === client) {
+                    val duplicateReturn = pending.rebuildStream && rebuildStream && !forcedRetry
                     pending.requestKeyFrame = pending.requestKeyFrame || requestKeyFrame
-                    pending.retakeScreen = pending.retakeScreen || retakeScreen
+                    pending.retakeScreen = pending.retakeScreen || (retakeScreen && !duplicateReturn)
                     pending.rebuildStream = pending.rebuildStream || rebuildStream
+                    pending.forcedRetry = pending.forcedRetry || forcedRetry
                     log("EVENT: $reason → 与待执行的 modesChanged 合并")
                     return
                 }
-                ModesAction(client, reason, requestKeyFrame, retakeScreen, rebuildStream).also { pendingModesAction = it }
+                ModesAction(client, requestKeyFrame, retakeScreen, rebuildStream, forcedRetry).also { pendingModesAction = it }
             }
         scheduling.executeControl control@{
             val request =
@@ -184,7 +198,7 @@ internal class ScreenOwnership<C : Any>(
                 log("EVENT: $reason → 会话已结束或更替，丢弃迟到的 modesChanged")
                 return@control
             }
-            if (request.rebuildStream && !takeBackRetried && !clients.screenNeedsRebuild(client)) {
+            if (request.rebuildStream && !request.forcedRetry && !clients.screenNeedsRebuild(client)) {
                 request.retakeScreen = false
                 request.rebuildStream = false
                 request.requestKeyFrame = false
@@ -272,7 +286,7 @@ internal class ScreenOwnership<C : Any>(
             }
             if (restoreScreen && clients.phoneOwnsScreen(client)) {
                 runtime.reprime()
-                scheduleTakeBackCheck(client, reason, takeBackRetried)
+                scheduleTakeBackCheck(client, reason, takeBackRetried || request.forcedRetry)
             }
             // 自己补的 I 帧不计入车机要帧风暴（用户连点图标不能被当成解码失败）
             val keyFrame = restoreScreen && clients.phoneOwnsScreen(client) && runtime.requestLocalKeyFrame()

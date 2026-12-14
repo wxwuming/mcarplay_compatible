@@ -297,14 +297,37 @@ class ScreenOwnershipIntegrationTest {
     /** 确认回屏策略明确要求的重试不依赖尚未清除的让屏标记，无返回值。 */
     @Test
     fun explicitRetryStillRebuildsAnAlreadyRestoredScreen() {
+        for (merged in listOf(false, true)) {
+            val harness = Harness()
+            harness.screenReturn = ScreenReturnStrategy.REBUILD_RETRY
+            harness.recovery = { RecoveryOutcome.RESTORED }
+            harness.queueUiRequest()
+            harness.runNextControl()
+            if (merged) harness.ownership.enqueueModesAssert(harness.token, "changeModes", requestKeyFrame = false)
+            harness.runBackground("takeback-check")
+            harness.runNextControl()
+            assertEquals(1, harness.recoveryCalls)
+            harness.runBackground("takeback-check")
+            assertTrue(harness.controlTasks.isEmpty())
+        }
+    }
+
+    /** 连续两次图标请求在出队前合并时，保留首次从车机接管的动作，不临时让屏，无返回值。 */
+    @Test
+    fun doubleUiRequestBeforeDispatchDoesNotGiveTheScreenBack() {
         val harness = Harness()
-        harness.screenReturn = ScreenReturnStrategy.REBUILD_RETRY
-        harness.recovery = { RecoveryOutcome.RESTORED }
+        harness.recovery = {
+            harness.modes.onScreenStreamRestored()
+            RecoveryOutcome.RESTORED
+        }
+        harness.change(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_TAKE))
+        harness.queueUiRequest()
         harness.queueUiRequest()
         harness.runNextControl()
-        harness.runBackground("takeback-check")
-        harness.runNextControl()
         assertEquals(1, harness.recoveryCalls)
+        assertTrue(harness.controlTasks.isEmpty())
+        assertTrue(harness.releasePayloads.isEmpty())
+        assertTrue(harness.sleeps.isEmpty())
     }
 
     /** 验证未启用、未出画、启动期、拒绝、旧轮与应答期间归还均不拆流，无返回值。 */

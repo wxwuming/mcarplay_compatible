@@ -1,3 +1,4 @@
+/** 校验主屏控制队列的层次边界、生产接线与回屏动作顺序。 */
 package com.mcarplay.app.architecture
 
 import org.junit.Assert.assertEquals
@@ -272,6 +273,7 @@ class ScreenOwnershipSourceContractTest {
         assertTrue("SCREEN 恢复失败日志仍在控制器锁内", controller.contains("SCREEN: 主屏流恢复失败——结束本轮，等待用户重新连接"))
     }
 
+    /** 验证主屏控制队列先合并后执行、重建去重不早于会话检查，显式重试最多一次，无返回值。 */
     @Test
     fun componentKeepsOriginalQueueAndGateOrder() {
         val scanned = code(functionBody(ownership, "fun enqueueModesAssert("))
@@ -285,7 +287,7 @@ class ScreenOwnershipSourceContractTest {
         val recovery = scanned.indexOf("runtime.readRecovery()")
         val cancelledGate = scanned.indexOf("clients.isCancelled(client)")
         val reprime = scanned.indexOf("runtime.reprime()")
-        val takeBack = scanned.indexOf("scheduleTakeBackCheck(client, reason, takeBackRetried)")
+        val takeBack = scanned.indexOf("scheduleTakeBackCheck(client, reason, takeBackRetried || request.forcedRetry)")
         val localFrame = scanned.indexOf("runtime.requestLocalKeyFrame()")
         listOf(merge, slotClear, copy, firstGate, release, gap, plain, recovery, cancelledGate, reprime, takeBack, localFrame).forEach {
             assertTrue("关键步骤缺失（offset $it）", it >= 0)
@@ -297,10 +299,10 @@ class ScreenOwnershipSourceContractTest {
         assertTrue("恢复/三态之后是独有 cancelled 门禁", recovery < cancelledGate)
         assertTrue("reprime 先于 3 秒检查", reprime < takeBack)
         assertTrue("检查先于本地补帧", takeBack < localFrame)
-        assertTrue(
-            "3 秒检查沿用首条闭包 takeBackRetried",
-            scanned.substring(takeBack, minOf(takeBack + 120, scanned.length)).contains("takeBackRetried"),
-        )
+        val retryMerge = scanned.indexOf("pending.forcedRetry = pending.forcedRetry || forcedRetry")
+        val recheck = scanned.indexOf("!request.forcedRetry && !clients.screenNeedsRebuild(client)")
+        assertTrue("出队前保留后合入的显式重试，检查时也沿用首条的重试标记", retryMerge in merge until slotClear)
+        assertTrue("同次归还的重建复核必须位于会话检查与让屏之间", recheck in firstGate until release)
         assertTrue("本地补帧保持 fromReceiver=false 语义由控制器提供", controller.contains("requestKeyFrame(fromReceiver = false) == true"))
     }
 }

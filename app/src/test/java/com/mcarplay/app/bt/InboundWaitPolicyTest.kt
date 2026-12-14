@@ -32,6 +32,7 @@ class InboundWaitPolicyTest {
             UUID.fromString("4de17a00-52cb-11e6-bdf4-0800200c9a66"),
             InboundWaitPolicy.INBOUND_ONLY_SIGNATURE,
         )
+
     /** 未知车机，不含已知厂商服务。 */
     private val headUnitWithoutSignature = listOf(short(0x110B), short(0x110E), short(0x111E), short(0x1133))
 

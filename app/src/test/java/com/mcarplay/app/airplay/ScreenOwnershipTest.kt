@@ -1,3 +1,4 @@
+/** 使用可控控制队列验证主屏声明、让屏重建和会话退役边界。 */
 package com.mcarplay.app.airplay
 
 import com.mcarplay.app.compat.ReceiverCompatibility
@@ -21,7 +22,9 @@ class ScreenOwnershipTest {
         var currentGeneration: Long? = 1L
         var cancelled = false
         var ownsScreen = true
-        var needsScreenRebuild = false
+
+        /** 重建用例默认模拟归还后尚未恢复的主屏；成功后的请求由仲裁集成回放覆盖。 */
+        var needsScreenRebuild = true
         var releaseResult = true
         var plainResult = true
         var onAssert: ((Boolean) -> Unit)? = null
@@ -236,7 +239,6 @@ class ScreenOwnershipTest {
     fun resourceReturnRebuildsMbEScreenWithoutRequestUi() {
         val rig = Rig()
         rig.runtime.receiverPolicyValue = rig.runtime.receiverPolicyValue.copy(rebuildScreenOnResourceReturn = true)
-        rig.client.needsScreenRebuild = true
         rig.client.ownsScreen = false
         rig.runtime.recoveryValue = {
             rig.client.needsScreenRebuild = false

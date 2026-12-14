@@ -184,6 +184,12 @@ internal class ScreenOwnership<C : Any>(
                 log("EVENT: $reason → 会话已结束或更替，丢弃迟到的 modesChanged")
                 return@control
             }
+            if (request.rebuildStream && !takeBackRetried && !clients.screenNeedsRebuild(client)) {
+                request.retakeScreen = false
+                request.rebuildStream = false
+                request.requestKeyFrame = false
+                log("SCREEN: $reason → 排队期间主屏流已恢复，只重申当前归属")
+            }
             // 用户点图标时主屏本就归手机：车机停在原车界面却不认这个归属，先报让出、再报拿回
             val borrow = runtime.screenBorrow(client)
             val rebuildOnResourceReturn = runtime.receiverPolicy(client).rebuildScreenOnResourceReturn || borrow?.awaitingRebuild == true

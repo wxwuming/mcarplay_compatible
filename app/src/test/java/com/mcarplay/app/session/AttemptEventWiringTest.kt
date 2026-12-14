@@ -1,8 +1,11 @@
+/** 检查每轮事件注册、主屏命令诊断、输入转发与停止后的迟到命令。 */
 package com.mcarplay.app.session
 
 import android.content.Context
 import android.view.KeyEvent
 import com.mcarplay.app.airplay.AirPlayClient
+import com.mcarplay.app.airplay.ModeArbiter
+import com.mcarplay.app.airplay.ScreenBorrowReplay
 import com.mcarplay.app.carlife.CarLifeProtocol
 import com.mcarplay.app.compat.ReceiverObservation
 import com.mcarplay.app.diagnostics.DiagnosticCode
@@ -194,6 +197,7 @@ class AttemptEventWiringTest {
         }
     }
 
+    /** 验证主屏命令按到达顺序记录，旧轮不分发且日志不泄露借用标识，无返回值。 */
     @Test
     fun wireDropsCommandsWhenClientIsStaleOrScopeInactive() {
         val client = StreamPipelineTestSupport.client()
@@ -201,6 +205,9 @@ class AttemptEventWiringTest {
         val scope = RealAttemptScope("event-wiring-guard", observation)
         var stale = true
         val nightModes = mutableListOf<Boolean>()
+        val logs = mutableListOf<String>()
+        val assertions = mutableListOf<String>()
+        val requestUi = mapOf("type" to "requestUI")
         lateinit var dispatch: (Map<*, *>) -> Unit
 
         try {
@@ -219,10 +226,10 @@ class AttemptEventWiringTest {
                 audioEnabled = { false },
                 audioStreamRunning = { false },
                 resolveScreenReturnRebuild = { it },
-                appendLog = { },
+                appendLog = { logs += it },
                 routeCarMediaKey = { _, _ -> },
                 routeCarNavigationKey = { },
-                enqueueModesAssert = { _, _, _, _ -> },
+                enqueueModesAssert = { reason, _, _, _ -> assertions += reason },
                 runBackground = { _, task -> task() },
                 retryAudioAfterClaimReturned = { },
                 onTouchSent = { },
@@ -230,15 +237,30 @@ class AttemptEventWiringTest {
             )
 
             dispatch(mapOf("type" to "setNightMode", "nightMode" to false))
+            dispatch(requestUi)
             assertTrue(nightModes.isEmpty())
+            assertTrue(assertions.isEmpty())
+            assertTrue(logs.single().contains("#1 requestUI 已忽略"))
 
             stale = false
             dispatch(mapOf("type" to "setNightMode", "nightMode" to true))
             assertEquals(listOf(true), nightModes)
+            dispatch(mapOf("type" to "changeModes", "params" to ScreenBorrowReplay.request()))
+            assertTrue(logs.last().contains("#2 changeModes 已分发 主屏=车机借用"))
+            assertTrue(assertions.last().contains("主屏 transferType=${ModeArbiter.TRANSFER_BORROW}"))
+            dispatch(requestUi)
+            assertTrue(logs.last().contains("#3 requestUI 已分发 主屏=车机借用"))
+            dispatch(mapOf("type" to "changeModes", "params" to ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW)))
+            assertTrue(logs.last().contains("#4 changeModes 已分发 主屏=手机"))
+            assertTrue(assertions.last().contains("主屏 transferType=${ModeArbiter.TRANSFER_UNBORROW}"))
 
             scope.cancel(DiagnosticCode.USER_STOP)
             assertFalse(scope.isActive)
             dispatch(mapOf("type" to "setNightMode", "nightMode" to false))
+            dispatch(requestUi)
+            assertTrue(logs.last().contains("#5 requestUI 已忽略"))
+            assertEquals(3, assertions.size)
+            assertTrue((logs + assertions).none { it.contains("synthetic-id") || it.contains("borrowID") })
             assertEquals(listOf(true), nightModes)
         } finally {
             client.close()

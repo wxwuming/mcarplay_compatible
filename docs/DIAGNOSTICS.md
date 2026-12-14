@@ -90,6 +90,14 @@ still-redacted recent runtime history.
   receiver display confirmation. Normally the screen socket and keepAlive stay
   active; the opt-in dashboard borrow experiment releases that stream and retains
   the session and audio until the receiver explicitly returns the screen.
+- `COMPAT: 借屏释放实验` reports the saved switch (`enabled`), dashboard selection,
+  profile, return policy and the resulting `active` flag for this connection. An
+  active experiment is not proof of a teardown: look for `已确认借屏并释放主屏流`.
+  `EVENT: 主屏事件` numbers `changeModes` and `requestUI` together on each event
+  channel and distinguishes dispatched events from stale or stopped attempts.
+  The resource declaration reason includes the last main-screen `transferType`
+  (1 take, 2 untake, 3 borrow, 4 unborrow), not the receiver's `borrowID` or reason.
+  Dispatch and an RTSP 200 each precede any receiver-side display confirmation.
 - Audio teardown attribution keeps the measured interval after audio start. Durations
   below 10 s are written in milliseconds rather than rounded to `0s`, and a teardown is
   called the observed ~10 s link-watchdog shape only within an 8–12 s window; shorter

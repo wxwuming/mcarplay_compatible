@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 蓝牙抓包分析页的操作按钮样式。 -->
+<!-- 检查更新与蓝牙抓包页共享的操作按钮样式。 -->
 <resources>
-    <style name="Widget.Mcarplay.BtSnoopButton" parent="">
+    <!-- 更新页按钮：与 DarkMessageDialog 竖排按钮同款胶囊（bg_btn_tonal），不用系统 Button 外观 -->
+    <style name="Widget.Mcarplay.UpdateButton" parent="">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginTop">8dp</item>
@@ -17,8 +18,8 @@
         <item name="android:stateListAnimator">@null</item>
     </style>
 
-    <!-- 选择错误报告是此页的主操作。 -->
-    <style name="Widget.Mcarplay.BtSnoopButton.Primary">
+    <!-- 主操作（下载/安装）：实心强调胶囊 -->
+    <style name="Widget.Mcarplay.UpdateButton.Primary">
         <item name="android:background">@drawable/bg_cta_fill</item>
         <item name="android:textColor">@color/ui_btn_primary_text</item>
     </style>

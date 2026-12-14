@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 更新文件提供者仅允许共享私有缓存中的更新目录。 -->
+<paths>
+    <cache-path name="verified_updates" path="updates/" />
+</paths>

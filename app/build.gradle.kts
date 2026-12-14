@@ -122,6 +122,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = effectiveVersionCode
         versionName = effectiveVersionName
+        buildConfigField("String", "BASE_VERSION", "\"$appVersionName\"")
         buildConfigField("String", "RELEASE_TAG", "\"$releaseTag\"")
     }
 

@@ -1,4 +1,4 @@
-/** 展示安装包内置的当前版本说明，仅使用本地数据。 */
+/** 展示安装包内置的版本说明，并为更新页提供相同的文本渲染。 */
 package com.mcarplay.app.ui
 
 import android.app.Activity
@@ -35,8 +35,8 @@ object WhatsNewDialog {
         )
     }
 
-    /** 将 [notes] 的摘要和条目渲染成保留粗体、去除代码标记的弹窗正文并返回。 */
-    private fun render(notes: ReleaseNotes.Localized): CharSequence {
+    /** 将 [notes] 的摘要和条目渲染成保留粗体、去除代码标记的正文并返回。 */
+    internal fun render(notes: ReleaseNotes.Localized): CharSequence {
         val out = SpannableStringBuilder()
         notes.summary?.let { appendInline(out, it) }
         notes.items.forEach { item ->

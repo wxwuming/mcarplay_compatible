@@ -1217,6 +1217,9 @@ class MainActivity : AppCompatActivity() {
         val preferences = getSharedPreferences("settings", Context.MODE_PRIVATE)
         updateVideoSource()
         findViewById<View>(R.id.btnVideoSource).setOnClickListener { showVideoSourcePicker() }
+        findViewById<View>(R.id.btnCheckUpdates).setOnClickListener {
+            startActivity(Intent(this, com.mcarplay.app.update.UpdateActivity::class.java))
+        }
         findViewById<View>(R.id.btnBtSnoop).setOnClickListener {
             startActivity(Intent(this, com.mcarplay.app.ui.BtSnoopActivity::class.java))
         }

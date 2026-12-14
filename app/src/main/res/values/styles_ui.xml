@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 手机和车机设置通用的排版、控件与动画样式。 -->
 <resources>
     <!-- 字体：系统无衬线（SF Pro 受授权限制不随包），半粗加轻微负字距 -->
     <style name="TextAppearance.Ui" parent="">
@@ -63,6 +64,17 @@
     <style name="Widget.Ui.Button.Danger">
         <item name="android:background">@drawable/ui_btn_danger</item>
         <item name="android:textColor">@color/ui_btn_danger_text</item>
+    </style>
+
+    <!-- 显示面板的二选一兼容实验按钮，选中颜色在 bindToggle 中切换。 -->
+    <style name="Widget.Ui.DisplayChoice" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingHorizontal">18dp</item>
+        <item name="android:paddingVertical">6dp</item>
+        <item name="android:textColor">@color/ui_text_secondary</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
     </style>
 
     <style name="Widget.Ui.Card" parent="">

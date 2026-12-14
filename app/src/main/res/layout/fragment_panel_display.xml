@@ -423,31 +423,16 @@
 
             <TextView
                 android:id="@+id/btnTranscodeMismatchOn"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingLeft="18dp"
-                android:paddingTop="6dp"
-                android:paddingRight="18dp"
-                android:paddingBottom="6dp"
-                android:text="@string/lay_on"
-                android:textColor="@color/ui_text_secondary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                style="@style/Widget.Ui.DisplayChoice"
+                android:text="@string/lay_on" />
 
             <TextView
                 android:id="@+id/btnTranscodeMismatchOff"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginLeft="2dp"
+                style="@style/Widget.Ui.DisplayChoice"
+                android:layout_marginStart="2dp"
                 android:background="@drawable/bg_segment_sel"
-                android:paddingLeft="18dp"
-                android:paddingTop="6dp"
-                android:paddingRight="18dp"
-                android:paddingBottom="6dp"
                 android:text="@string/lay_off_short"
-                android:textColor="@color/ui_on_accent"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:textColor="@color/ui_on_accent" />
         </LinearLayout>
 
         <TextView
@@ -455,6 +440,44 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="@string/lay_transcode_mismatch_desc"
+            android:textColor="@color/ui_text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/lay_screen_borrow_release"
+            android:textColor="@color/ui_text"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_segment"
+            android:orientation="horizontal"
+            android:padding="3dp">
+
+            <TextView
+                android:id="@+id/btnScreenBorrowReleaseOn"
+                style="@style/Widget.Ui.DisplayChoice"
+                android:text="@string/lay_on" />
+
+            <TextView
+                android:id="@+id/btnScreenBorrowReleaseOff"
+                style="@style/Widget.Ui.DisplayChoice"
+                android:layout_marginStart="2dp"
+                android:background="@drawable/bg_segment_sel"
+                android:text="@string/lay_off_short"
+                android:textColor="@color/ui_on_accent" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/lay_screen_borrow_release_desc"
             android:textColor="@color/ui_text_secondary"
             android:textSize="12sp" />
 

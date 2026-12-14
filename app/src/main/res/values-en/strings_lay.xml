@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- English text for settings panels and other layouts. -->
 <resources>
     <string name="lay_display">Display</string>
     <string name="lay_disclaimer_intro">Please read this in full before first use. After accepting, you can reread it at the bottom of the main screen.</string>
@@ -38,6 +39,8 @@
     <string name="lay_no_paired">No paired devices yet; scan below and tap one to pair</string>
     <string name="lay_nearby">Nearby devices</string>
     <string name="lay_rescan">Scan again</string>
+    <string name="lay_screen_borrow_release">Experimental: release video when the car borrows the screen</string>
+    <string name="lay_screen_borrow_release_desc">Off by default. Custom dashboard only. Try while parked if video freezes with audio still playing and you cannot return to the native home screen. Stops video on an exclusive screen loan and rebuilds it when the car returns the screen. Use Auto and reconnect to apply. If the screen goes black or the session disconnects, turn this off and reconnect.</string>
     <string name="lay_passat_return">Experimental: Passat return to CarPlay</string>
     <string name="lay_passat_off">Off</string>
     <string name="lay_passat_retry">Rebuild on fail</string>

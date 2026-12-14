@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 设置面板等布局使用的简体中文文案。 -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh-rCN">
     <string name="lay_display">显示</string>
     <string name="lay_disclaimer_intro">首次使用前请完整阅读。接受后可在主界面底部随时重看。</string>
@@ -38,6 +39,8 @@
     <string name="lay_no_paired">暂无已配对设备——请在下方扫描并点击配对</string>
     <string name="lay_nearby">附近的设备</string>
     <string name="lay_rescan">重新扫描</string>
+    <string name="lay_screen_borrow_release">实验：借屏时释放视频流</string>
+    <string name="lay_screen_borrow_release_desc">默认关，仅用于自绘车机 UI。若画面定格但声音正常、无法回到原车主页，可停车后试用。车机请求独占主屏时停止视频流，归还后重建。建议车型选自动，下次连接生效。若黑屏或断开，请关闭后重连。</string>
     <string name="lay_passat_return">实验：帕萨特回主界面再进 CarPlay</string>
     <string name="lay_passat_off">关闭</string>
     <string name="lay_passat_retry">失败重建</string>

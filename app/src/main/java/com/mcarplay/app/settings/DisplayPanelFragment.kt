@@ -1,3 +1,4 @@
+/** 车机显示设置面板，绑定显示参数、连接偏好及可回退的兼容实验。 */
 package com.mcarplay.app.settings
 
 import android.os.Bundle
@@ -20,12 +21,14 @@ import com.mcarplay.app.compat.ScreenReturnStrategy
  * 与本页偏好值相区别。
  */
 class DisplayPanelFragment : SettingsPanelFragment() {
+    /** 使用 [inflater]、父容器 [container] 和可选恢复状态 [savedInstanceState] 创建并返回显示面板。 */
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View = inflater.inflate(R.layout.fragment_panel_display, container, false)
 
+    /** 在面板根视图 [view] 上加载偏好并绑定交互，无返回值。 */
     override fun onViewCreated(view: View) {
         val ctx = requireContext()
         val selectedText = ctx.getColor(R.color.ui_on_accent)
@@ -155,6 +158,14 @@ class DisplayPanelFragment : SettingsPanelFragment() {
         ) { enabled ->
             CompatibilityPrefs.setTranscodeOnGeometryMismatch(ctx, enabled)
             hostToast(getString(if (enabled) R.string.sf_transcode_mismatch_on else R.string.sf_transcode_mismatch_off))
+        }
+        bindToggle(
+            view.findViewById(R.id.btnScreenBorrowReleaseOn),
+            view.findViewById(R.id.btnScreenBorrowReleaseOff),
+            CompatibilityPrefs.screenBorrowRelease(ctx),
+        ) { enabled ->
+            CompatibilityPrefs.setScreenBorrowRelease(ctx, enabled)
+            hostToast(getString(R.string.lay_next_connection))
         }
 
         val wiredUsbSection = view.findViewById<View>(R.id.experimentalWiredUsbSection)
@@ -342,7 +353,7 @@ class DisplayPanelFragment : SettingsPanelFragment() {
         fps60.setOnClickListener { applyFps(60) }
     }
 
-    /** 「开/关」分段开关：与上方几组相同的样式与去重逻辑。 */
+    /** 将开启项 [on] 和关闭项 [off] 初始化为 [initial]，仅在值改变时触发 [onChange]，无返回值。 */
     private fun bindToggle(
         on: TextView,
         off: TextView,
@@ -353,6 +364,7 @@ class DisplayPanelFragment : SettingsPanelFragment() {
         val idleText = requireContext().getColor(R.color.ui_text_secondary)
         var current = initial
 
+        /** 根据 [enabled] 刷新分段按钮选中状态，无返回值。 */
         fun refresh(enabled: Boolean) {
             on.setBackgroundResource(if (enabled) R.drawable.bg_segment_sel else R.drawable.bg_segment)
             on.setTextColor(if (enabled) selectedText else idleText)
@@ -361,6 +373,7 @@ class DisplayPanelFragment : SettingsPanelFragment() {
         }
         refresh(current)
 
+        /** 提交新值 [enabled]，重复选择时不触发回调，无返回值。 */
         fun apply(enabled: Boolean) {
             if (enabled == current) return
             current = enabled

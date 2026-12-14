@@ -1,3 +1,4 @@
+/** Android 应用模块的构建变体、版本签名、资源打包及测试依赖。 */
 import java.util.Properties
 
 plugins {
@@ -121,7 +122,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = effectiveVersionCode
         versionName = effectiveVersionName
-        buildConfigField("String", "BASE_VERSION", "\"$appVersionName\"")
         buildConfigField("String", "RELEASE_TAG", "\"$releaseTag\"")
     }
 

@@ -1,3 +1,4 @@
+/** 出站 iAP2 蓝牙连接：选择已配对目标，协调回连窗口、单次拨号超时与握手。 */
 package com.mcarplay.app.bt
 
 import android.Manifest
@@ -537,8 +538,6 @@ class Iap2BluetoothClient(
                 // 没有 iAP2 服务，连不上还白白被断 HFP/A2DP（设备级断开兜底更会波及
                 // 其它在线设备）——确认提供 …caff 才进入「断开+连接」流程。选定目标直接拨号。
                 val selectedTarget = targetProvider() != null
-                // 配对记录包含入站成功，只限制单次拨号时长，不豁免回连等待策略。
-                val boundedDial = Iap2Pairings.current(context).canRespond(device.address, device.bondState)
                 if (!selectedTarget && !awaitIap2Service(device, diagnosticEpoch)) {
                     val deviceClass = runCatching { device.bluetoothClass?.deviceClass }.getOrNull()
                     val remembered = Iap2ReceiverMemory.contains(context, device.address)
@@ -578,7 +577,7 @@ class Iap2BluetoothClient(
                 // SDP 等待期间用户可能已停止或重启；旧轮不能再创建一个无法被 stop() 关闭的新 socket。
                 if (!running || generation.get() != myGeneration) return
                 // 已确认只接受车机回连，或刚被对端连续秒断出站：暂停每 3 秒重拨，给入站监听留出无竞争窗口
-                if (inboundWait.skipOutbound(device.address, boundedDial = boundedDial)) continue
+                if (inboundWait.skipOutbound(device.address)) continue
                 // 未知设备先保留 HFP/A2DP；只有已保存的本地策略或用户发起的一次对照才断开。
                 // 每次 start 对同一目标最多执行一次，失败后恢复保留连接的基线，避免 ACL 反复震荡。
                 if (ReceiverDetectionRuntime.bluetooth(device.address) == BluetoothBringup.DISCONNECT_PROFILES &&
@@ -604,6 +603,8 @@ class Iap2BluetoothClient(
                         }
                     }
                 }
+                // 配对记录包含入站成功，只限制单次拨号时长，不豁免回连等待策略。
+                val boundedDial = Iap2Pairings.current(context).canRespond(device.address, device.bondState)
                 // 出站 RFCOMM 尝试本身可能拉起又拆掉 ACL：同样标记为自己引起（connect() 可阻塞数十秒）
                 val socket =
                     selfLinkChange {

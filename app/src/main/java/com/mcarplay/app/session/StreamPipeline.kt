@@ -134,15 +134,17 @@ internal class StreamPipeline(
      * 组件只按此计划创建 [VideoSender]，恢复重建时用同一计划配合新的 [AirPlayClient.ScreenStreamInfo] 再建一次。
      * @param plan 本次会话的发送配置。
      * @param screenInfo 本次屏幕流的数据端口和加密参数。
+     * @param recovering 是否接替原有发送端，首帧写出后才可清除原发送端留下的暂停状态。
      * @return 尚未启动的主屏发送端。
      */
     fun newScreenSender(
         plan: ScreenSenderPlan,
         screenInfo: AirPlayClient.ScreenStreamInfo,
+        recovering: Boolean = false,
     ): VideoSender {
         lateinit var created: VideoSender
         val hooksVideoObserver = plan.hooks.newVideoFrameObserver()
-        var resumeOnFirstFrame = screenBorrow?.awaitingRebuild == true
+        var resumeOnFirstFrame = recovering
         created =
             VideoSender(
                 host = plan.host,
@@ -157,23 +159,24 @@ internal class StreamPipeline(
                 externalVideoSource = plan.externalVideoSource,
                 onVideoFrameSent = { bytes ->
                     if (sender === created) {
-                        ports.currentClient()?.recordMediaStreamActive()
                         if (resumeOnFirstFrame && plan.phoneOwnsScreen()) {
                             resumeOnFirstFrame = false
                             plan.hooks.onScreenOutputSuspended(false)
                         }
+                        ports.currentClient()?.recordMediaStreamActive(clearSuspended = !resumeOnFirstFrame)
+                        hooksVideoObserver(bytes)
                     }
-                    hooksVideoObserver(bytes)
                 },
                 receiverMaxFps = plan.receiverMaxFps,
                 transcodeFromStart = plan.transcodeFromStart,
                 // 车机拿走主屏（原车界面、倒车影像等）时暂停屏幕视频，归还后从新的 IDR 恢复
                 phoneOwnsScreen = plan.phoneOwnsScreen,
                 onScreenOutputSuspended = { suspended ->
-                    if (sender === created) {
-                        ports.currentClient()?.recordMediaStreamSuspended(suspended)
+                    if (suspended && sender === created) {
+                        resumeOnFirstFrame = true
+                        ports.currentClient()?.recordMediaStreamSuspended(true)
+                        plan.hooks.onScreenOutputSuspended(true)
                     }
-                    plan.hooks.onScreenOutputSuspended(suspended)
                 },
                 transcodeOnGeometryMismatch = plan.transcodeOnGeometryMismatch,
                 transcodeOnAspectMismatch = plan.transcodeOnAspectMismatch,
@@ -232,10 +235,16 @@ internal class StreamPipeline(
                     val previous =
                         ports.withControllerLock {
                             val active = sender ?: return@withControllerLock null
-                            if (!port.isScopeActive() || port.isClientCancelled(client) || !port.isCurrentClient(client) ||
-                                !dashboard.isCurrent() || port.phoneOwnsScreen(client) || screenBorrow?.ticket !== ticket ||
-                                client.connectionGeneration != epoch || client.controlChannelClosed ||
-                                !active.isRunning || active.framesSentTotal <= 0
+                            if (!port.isScopeActive() ||
+                                port.isClientCancelled(client) ||
+                                !port.isCurrentClient(client) ||
+                                !dashboard.isCurrent() ||
+                                port.phoneOwnsScreen(client) ||
+                                screenBorrow?.ticket !== ticket ||
+                                client.connectionGeneration != epoch ||
+                                client.controlChannelClosed ||
+                                !active.isRunning ||
+                                active.framesSentTotal <= 0
                             ) {
                                 return@withControllerLock null
                             }
@@ -311,7 +320,7 @@ internal class StreamPipeline(
                 if (!canRestore()) return@recover ScreenRecoveryResult.ABORTED
                 val resumed = port.runScreenStream(client, sessionKey, displayUuid) ?: return@recover failure()
                 if (!canRestore()) return@recover ScreenRecoveryResult.ABORTED
-                val replacement = newScreenSender(plan, resumed)
+                val replacement = newScreenSender(plan, resumed, recovering = true)
                 var restored = false
                 try {
                     val published =

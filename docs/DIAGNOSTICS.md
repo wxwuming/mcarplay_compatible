@@ -84,8 +84,12 @@ still-redacted recent runtime history.
 - `SCREEN_OUTPUT` events and the snapshot field `screenSuspended` distinguish an
   intentional main-screen pause from transport stalling. While the head unit owns
   the screen, the report states that video is suspended instead of warning that no
-  new frame was written. The state clears only after the first fresh IDR is sent;
-  the screen stream socket, audio and keepAlive remain active.
+  new frame was written. Only a successful frame write by the current sender with
+  the screen back on the phone clears the pause. Decoder configuration, an IDR
+  admitted by the gate, or a new screen SETUP alone is not a write. A write is not
+  receiver display confirmation. Normally the screen socket and keepAlive stay
+  active; the opt-in dashboard borrow experiment releases that stream and retains
+  the session and audio until the receiver explicitly returns the screen.
 - Audio teardown attribution keeps the measured interval after audio start. Durations
   below 10 s are written in milliseconds rather than rounded to `0s`, and a teardown is
   called the observed ~10 s link-watchdog shape only within an 8–12 s window; shorter

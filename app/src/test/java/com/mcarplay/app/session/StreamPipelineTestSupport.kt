@@ -10,6 +10,8 @@ import com.mcarplay.app.diagnostics.DiagnosticCode
 import com.mcarplay.app.iap2.Iap2SenderSession
 import com.mcarplay.app.video.ExternalVideoSource
 import com.mcarplay.app.video.VideoSender
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** [StreamPipeline] 的测试替身端口：记录日志、时间线与模式重申，不在装配期触碰 Android。 */
@@ -86,6 +88,26 @@ internal class FakeStreamPorts : CarLifeStreamPorts {
 
 /** 2g-1 单测共用的 H.264 样本与 sender/session 构造。 */
 internal object StreamPipelineTestSupport {
+    /** 绑定本机回环端口时由操作系统分配空闲端口。 */
+    private const val AUTO_PORT = 0
+
+    /** 允许同一测试在不读取数据的情况下连续打开的回环连接数。 */
+    private const val DATA_BACKLOG = 5
+
+    /** 测试中用于标识模拟主屏连接的本地编号。 */
+    private const val SCREEN_CONNECTION_ID = 7L
+
+    /** 打开临时回环数据端口交给 [block]，结束后自动关闭，无返回值。 */
+    fun withDataServer(block: (ServerSocket) -> Unit) {
+        ServerSocket(AUTO_PORT, DATA_BACKLOG, InetAddress.getByName("127.0.0.1")).use(block)
+    }
+
+    /** 返回协商结果指向 [dataServer] 的主屏恢复端口。 */
+    fun readyPort(dataServer: ServerSocket): FakeRecoveryPort =
+        FakeRecoveryPort().apply {
+            screenInfo = AirPlayClient.ScreenStreamInfo(SCREEN_CONNECTION_ID, dataServer.localPort, cipher())
+        }
+
     /** 1280×720 baseline SPS（与 CarLifeVideoParserTest 同源，`spsDimensions` 可解析）。 */
     val sps720: ByteArray =
         byteArrayOf(
@@ -172,10 +194,12 @@ internal object StreamPipelineTestSupport {
         return AirPlayClient(endpoint, log = {})
     }
 
+    /** 用 [hooks] 记录输出，按 [width]、[height] 像素及实时归属 [phoneOwnsScreen] 创建发送计划并返回。 */
     fun plan(
         hooks: ScreenSenderHooks,
         width: Int = 1280,
         height: Int = 720,
+        phoneOwnsScreen: () -> Boolean = { true },
     ): ScreenSenderPlan =
         ScreenSenderPlan(
             host = "127.0.0.1",
@@ -188,7 +212,7 @@ internal object StreamPipelineTestSupport {
                 object : ExternalVideoSource {
                     override fun requestKeyFrame(): Boolean = true
                 },
-            phoneOwnsScreen = { true },
+            phoneOwnsScreen = phoneOwnsScreen,
             hooks = hooks,
         )
 }

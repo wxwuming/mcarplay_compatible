@@ -2,17 +2,17 @@
 
 <img src="docs/branding/mcarplay-icon.png" width="96" height="96" alt="mcarplay 应用图标">
 
-[![Android CI](https://github.com/wangxso/mcarplay/actions/workflows/android-ci.yml/badge.svg)](https://github.com/wangxso/mcarplay/actions/workflows/android-ci.yml)
-[![最新版本](https://img.shields.io/github/v/release/wangxso/mcarplay?include_prereleases&logo=android)](https://github.com/wangxso/mcarplay/releases)
-[![Release 下载量](https://img.shields.io/github/downloads/wangxso/mcarplay/total?logo=github)](https://github.com/wangxso/mcarplay/releases)
+[![Android CI](https://github.com/wxwuming/mcarplay_compatible/actions/workflows/android-ci.yml/badge.svg)](https://github.com/wxwuming/mcarplay_compatible/actions/workflows/android-ci.yml)
+[![最新版本](https://img.shields.io/github/v/release/wxwuming/mcarplay_compatible?include_prereleases&logo=android)](https://github.com/wxwuming/mcarplay_compatible/releases)
+[![Release 下载量](https://img.shields.io/github/downloads/wxwuming/mcarplay_compatible/total?logo=github)](https://github.com/wxwuming/mcarplay_compatible/releases)
 [![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)](#安装和连接)
 [![MIT 许可证](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![实验阶段](https://img.shields.io/badge/Status-experimental-orange)](#当前进度)
-[![GitHub Stars](https://img.shields.io/github/stars/wangxso/mcarplay?style=flat&logo=github)](https://github.com/wangxso/mcarplay/stargazers)
+[![GitHub Stars](https://img.shields.io/github/stars/wxwuming/mcarplay_compatible?style=flat&logo=github)](https://github.com/wxwuming/mcarplay_compatible/stargazers)
 
 **[English](README.md) | [简体中文](README.zh-CN.md)**
 
-[更新日志](CHANGELOG.md) · [版本下载](https://github.com/wangxso/mcarplay/releases)
+[更新日志](CHANGELOG.md) · [版本下载](https://github.com/wxwuming/mcarplay_compatible/releases)
 
 QQ 反馈群：**1128172672**
 
@@ -249,7 +249,7 @@ WinPlay 1.2.4、1.2.5 等接收端还会校验手机的真实蓝牙身份，而 
 
 ## 界面
 
-手机端分三个标签：**连接**（状态、启动按钮和连接准备清单）、**设置**（屏幕行为、车机设置、语言、免责声明）和
+手机端分三个标签：**连接**（状态、启动按钮和连接准备清单）、**设置**（屏幕行为、车机设置、语言、更新、免责声明）和
 **诊断**（自检、蓝牙抓包分析、日志），随系统浅色/深色主题切换。截图来自 Android 模拟器，不是真车，
 不说明任何车型的兼容性。
 
@@ -264,10 +264,17 @@ WinPlay 1.2.4、1.2.5 等接收端还会校验手机的真实蓝牙身份，而 
 深色主题：[连接](docs/screenshots/ui-connect-dark.png)、[设置](docs/screenshots/ui-settings-dark.png)、
 [诊断](docs/screenshots/ui-diagnostics-dark.png)、[车机显示设置](docs/screenshots/ui-display-dark.png)。
 
-## 手动升级
+## 检查更新
 
-标准版不会检查、下载或安装更新。如需升级，请从可信渠道获取新版 APK，通过 Android 系统安装。
-覆盖安装时，包名和签名证书必须与已安装的应用一致。
+停车并断开连接后，打开 **设置 → 检查更新**。应用只查询
+[wxwuming/mcarplay_compatible 的发行页](https://github.com/wxwuming/mcarplay_compatible/releases)，
+不会回退到上游仓库，也不会下载 Actions 构建产物。本仓库尚未发布符合条件的版本时，应用会提示暂无可安装版本。
+默认开启 **包含预发布版本**，关闭后只检查正式版。安装前需要在 Android 系统安装器中确认。
+
+下载后检查 SHA-256、包名/版本、Android 兼容性和当前应用的签名证书。
+Debug 包通常无法覆盖更新为正式签名包；未记录发行标签的旧构建无法判断同一基础版本的预发布先后，
+请从发行页手动更新。`remote` 调试版不支持标准 APK 更新。
+应用内下载和系统安装器流程仍需使用两个同签名版本在手机上验收。详见 [更新机制、限制与验收项](docs/UPDATES.md)。
 
 ## 界面语言与更新说明
 
@@ -275,7 +282,7 @@ WinPlay 1.2.4、1.2.5 等接收端还会校验手机的真实蓝牙身份，而 
 「应用语言」中设置。日志和诊断报告保持中文，便于与已有证据对照。
 
 每次更新后首次打开，会按所选语言弹出该版本的更新内容，来源是打包进 APK 的 `CHANGELOG.md`
-对应条目（不显示验证条目）；全新安装则先显示免责声明。
+对应条目（不显示验证条目）；全新安装则先显示免责声明。更新页里的发行说明同样按所选语言显示。
 
 ## 连接问题反馈
 
@@ -370,7 +377,7 @@ python3 -m venv .venv
 
 ## Actions 自动生成 APK
 
-工作流无需填写 GitHub 用户名或仓库地址：
+工作流使用当前 GitHub 仓库，应用内更新源则由 `UpdateSource.REPOSITORY` 单独指定：
 
 | 工作流 | 触发条件 | 产物 |
 | --- | --- | --- |
@@ -425,11 +432,11 @@ python3 -m venv .venv
 
 ## Star 趋势
 
-<a href="https://www.star-history.com/#wangxso/mcarplay&Date">
+<a href="https://www.star-history.com/#wxwuming/mcarplay_compatible&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=wangxso/mcarplay&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=wangxso/mcarplay&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=wangxso/mcarplay&type=Date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=wxwuming/mcarplay_compatible&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=wxwuming/mcarplay_compatible&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=wxwuming/mcarplay_compatible&type=Date" />
   </picture>
 </a>
 

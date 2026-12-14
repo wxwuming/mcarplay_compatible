@@ -202,7 +202,7 @@ Active 架构契约；当前路线以上文和 Issue #164 为准。
 
 | # | 机制 | 位置 | 语义 |
 | --- | --- | --- | --- |
-| 1 | `sessionStarting: AtomicBoolean` | SessionController | 会话建立互斥；由 MainActivity 和 `remote` 变体的 UsbNcmAutoConnector 读取 |
+| 1 | `sessionStarting: AtomicBoolean` | SessionController | 会话建立互斥；由 MainActivity、UpdateActivity 和 `remote` 变体的 UsbNcmAutoConnector 读取 |
 | 2 | `connectCancelled` | SessionController | 用户取消，**也**被 `onSenderLinkClosed` 用来踢掉配对线程 |
 | 3 | `ReceiverDetectionRuntime` epoch | `ownsConnection()` | 端点观测是否属于当前连接 |
 | 4 | `AirPlayClient.connectionGeneration` | `isConnectionCurrent` 10 处 | 客户端连接代际 |
@@ -500,7 +500,7 @@ C 轨道不重写整个协议栈，而是在既有 `ReceiverProfile.Signals`、`
 2. **诊断时间线与日志序列不变**：同一接收端、同一操作序列，`ConnectionTimeline` 的 stage/milestone 顺序与 `DiagnosticCode` 不变；
    行为保持的 PR 还要求按标签分组、归一化后的日志行序列一致（用 Phase 0 的对比脚本，见第 6 节）。
 3. **对车机可见的行为不变**：报文顺序、时序常量（`CTRL_INVITE_WAIT_MS`、`SPECIFIER_JOIN_TIMEOUT_MS` 等）、重试次数原样搬移，常量连同注释一起走。
-4. **门面 API 不变**：MainActivity、CarPlayService、`remote` flavor 的 `BridgeCommands` 调用的公开成员保持签名，
+4. **门面 API 不变**：MainActivity、CarPlayService、UpdateActivity、`remote` flavor 的 `BridgeCommands` 调用的公开成员保持签名，
    内部改为转发；`sessionStarting`、`videoSender` 这类直接暴露的可变字段在 Phase 4c 统一换成 `SessionSnapshot` 后再删。
 5. **门面方法保持同步语义**：`startConnection()`、`disconnect()`、`cancelConnecting()` 返回前状态已经翻转，界面随后读到的是新状态。
 6. 不在视频、音频、UI 线程上做磁盘 I/O；`applicationId`、`run-as` 路径不动；`remote` 代码不进 `standard`。

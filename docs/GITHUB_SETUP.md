@@ -73,7 +73,7 @@ environment. Then run:
 
 Release gate: add the exact version entry to `CHANGELOG.md` and record the applicable
 device evidence in `docs/CARWITH-ENTRY-FINDINGS.md` before pushing its tag. A tag push
-publishes immediately.
+publishes immediately and the in-app updater offers prereleases by default.
 
 1. Update `appVersionName` in `app/build.gradle.kts` for each new version.
 2. Commit that change, then create and push a matching tag. Use `v0.1.0` for a
@@ -99,15 +99,20 @@ development builds (`N` is 1–9999). Tag workflows use the base version.
 Do not mix numbered development builds and stable builds of the same base version
 when testing Android upgrade ordering.
 
-Tag builds record the release tag to look up release notes in the bundled `CHANGELOG.md`.
-Retain `mcarplay-<base>.apk`, `SHA256SUMS.txt` and the same signing key.
-标签构建记录发行标签，用于从 APK 内置的 `CHANGELOG.md` 读取版本说明。请保持上述文件名与签名密钥不变。
+Tag builds record the release tag for the [in-app updater](UPDATES.md) and bundled release notes.
+The updater reads only public Releases in `wxwuming/mcarplay_compatible`, not Actions artifacts.
+Keep `mcarplay-<base>.apk`, `SHA256SUMS.txt` and the same signing key. To distribute a different
+fork, change `UpdateSource.REPOSITORY` and its independent test fixture `EXPECTED_REPOSITORY` together.
+
+标签构建记录应用内更新和离线版本说明所需的发行标签。应用只读取 `wxwuming/mcarplay_compatible` 的公开 Release，
+不读取 Actions 构建产物。请沿用上述资产命名与签名密钥。若改为其他仓库发布，请同时修改
+`UpdateSource.REPOSITORY` 与独立测试样本 `EXPECTED_REPOSITORY`。
 
 ## 中文快速操作
 
 发布前提：先在 `CHANGELOG.md` 添加精确版本条目，并在
 `docs/CARWITH-ENTRY-FINDINGS.md` 记录对应设备证据，之后才能推送标签。
-推送标签即自动发布。
+推送标签即自动发布，应用内更新默认包含预发布版本。
 
 1. 执行 `python3 tools/prepare_upload.py`，上传 `dist/github-upload/` **里面的内容**。
    若使用 ZIP，先解压；只上传 ZIP 不会自动构建。不要遗漏隐藏目录 `.github/`。

@@ -2,17 +2,17 @@
 
 <img src="docs/branding/mcarplay-icon.png" width="96" height="96" alt="mcarplay app icon">
 
-[![Android CI](https://github.com/wangxso/mcarplay/actions/workflows/android-ci.yml/badge.svg)](https://github.com/wangxso/mcarplay/actions/workflows/android-ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/wangxso/mcarplay?include_prereleases&logo=android)](https://github.com/wangxso/mcarplay/releases)
-[![Release downloads](https://img.shields.io/github/downloads/wangxso/mcarplay/total?logo=github)](https://github.com/wangxso/mcarplay/releases)
+[![Android CI](https://github.com/wxwuming/mcarplay_compatible/actions/workflows/android-ci.yml/badge.svg)](https://github.com/wxwuming/mcarplay_compatible/actions/workflows/android-ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/wxwuming/mcarplay_compatible?include_prereleases&logo=android)](https://github.com/wxwuming/mcarplay_compatible/releases)
+[![Release downloads](https://img.shields.io/github/downloads/wxwuming/mcarplay_compatible/total?logo=github)](https://github.com/wxwuming/mcarplay_compatible/releases)
 [![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)](#install-and-connect)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Status: experimental](https://img.shields.io/badge/Status-experimental-orange)](#status)
-[![GitHub stars](https://img.shields.io/github/stars/wangxso/mcarplay?style=flat&logo=github)](https://github.com/wangxso/mcarplay/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/wxwuming/mcarplay_compatible?style=flat&logo=github)](https://github.com/wxwuming/mcarplay_compatible/stargazers)
 
 **[English](README.md) | [简体中文](README.zh-CN.md)**
 
-[Changelog](CHANGELOG.md) · [Releases](https://github.com/wangxso/mcarplay/releases)
+[Changelog](CHANGELOG.md) · [Releases](https://github.com/wxwuming/mcarplay_compatible/releases)
 
 QQ feedback group: **1128172672**
 
@@ -275,7 +275,7 @@ Choose **Enable audio** at connection time and grant recording and screen captur
 ## Interface
 
 The phone UI has three tabs: **Connect** (status, the start button and a readiness checklist), **Settings** (screen
-behavior, car settings, language, disclaimer) and **Diagnostics** (self-test, Bluetooth capture analysis, logs).
+behavior, car settings, language, updates, disclaimer) and **Diagnostics** (self-test, Bluetooth capture analysis, logs).
 It follows the system light/dark theme. Screenshots come from an Android emulator, not a vehicle, and say nothing about
 vehicle compatibility.
 
@@ -290,11 +290,21 @@ vehicle compatibility.
 Dark theme: [Connect](docs/screenshots/ui-connect-dark.png), [Settings](docs/screenshots/ui-settings-dark.png),
 [Diagnostics](docs/screenshots/ui-diagnostics-dark.png), [Car display settings](docs/screenshots/ui-display-dark.png).
 
-## Manual upgrades
+## Check for updates
 
-The standard app does not check for, download or install updates. To upgrade, get a newer APK
-from a trusted source and install it through Android. The package name and signing certificate
-must match the installed app.
+While parked and disconnected, open **Settings → Check for updates**. The app checks only
+[wxwuming/mcarplay_compatible Releases](https://github.com/wxwuming/mcarplay_compatible/releases).
+It never falls back to upstream or downloads Actions artifacts. Until this repository publishes a
+matching release, the app will show no installable version. **Include prereleases** is on by default;
+turn it off for stable releases only. Android asks for confirmation before installation.
+
+Downloads are checked against SHA-256, package/version, Android compatibility and
+the installed signing certificate. A debug APK generally cannot receive a release-signed
+update. Older builds without a recorded release tag cannot order previews of the
+same base version; use the release page for those. The `remote` flavor is excluded
+from standard APK updates. The in-app download and system installer still need on-device
+verification with two releases signed by the same key.
+See [update behavior, limitations and acceptance checks](docs/UPDATES.md).
 
 ## Language and release notes
 
@@ -305,7 +315,8 @@ be compared with existing evidence.
 
 After each update, the first launch shows that version's release notes in the chosen
 language, taken from the `CHANGELOG.md` entry bundled into the APK (validation lines are
-omitted). A fresh install shows the disclaimer instead.
+omitted). A fresh install shows the disclaimer instead. The update page shows release
+notes in the chosen language as well.
 
 ## Connection troubleshooting
 
@@ -410,7 +421,7 @@ python3 -m venv .venv
 
 ## Automatic APK builds
 
-Workflows work with any repository owner, without changing repository URLs:
+Workflows use the current GitHub repository. The in-app update source is pinned separately in `UpdateSource.REPOSITORY`:
 
 | Workflow | Trigger | Output |
 | --- | --- | --- |
@@ -468,11 +479,11 @@ and the root dotfiles.
 
 ## Star history
 
-<a href="https://www.star-history.com/#wangxso/mcarplay&Date">
+<a href="https://www.star-history.com/#wxwuming/mcarplay_compatible&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=wangxso/mcarplay&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=wangxso/mcarplay&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=wangxso/mcarplay&type=Date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=wxwuming/mcarplay_compatible&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=wxwuming/mcarplay_compatible&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=wxwuming/mcarplay_compatible&type=Date" />
   </picture>
 </a>
 

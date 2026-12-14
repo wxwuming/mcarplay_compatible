@@ -1,8 +1,9 @@
+/** 正式视频源、发送端及本轮主屏流释放和恢复的生命周期编排。 */
 package com.mcarplay.app.session
 
 import android.app.Application
-import android.view.Surface
 import com.mcarplay.app.airplay.AirPlayClient
+import com.mcarplay.app.airplay.ScreenBorrowRelease
 import com.mcarplay.app.audio.CarLifeAudioBridge
 import com.mcarplay.app.carlife.CarLifeAudioEvent
 import com.mcarplay.app.carlife.CarLifeChannel
@@ -57,6 +58,11 @@ internal class StreamPipeline(
     /** 主屏流重建闭包；由 [installRecovery] 安装、`RoundRetirement` 清除。 */
     @Volatile
     private var recovery: (() -> ScreenRecoveryResult)? = null
+
+    /** 本轮的借屏交接；未开启实验时不安装，随恢复闭包一起清理。 */
+    @Volatile
+    var screenBorrow: ScreenBorrowRelease? = null
+        private set
 
     fun isFormalActive(): Boolean = formal?.isRunning == true
 
@@ -117,13 +123,18 @@ internal class StreamPipeline(
 
     fun recoveryOrNull(): (() -> ScreenRecoveryResult)? = recovery
 
+    /** 退役本轮所有屏幕流操作，无返回值。 */
     fun clearRecovery() {
+        screenBorrow = null
         recovery = null
     }
 
     /**
      * 构造主屏发送端。尺寸/几何/fps、诊断、实验与环境采样均已由控制器算好并经 [ScreenSenderPlan] 传入；
      * 组件只按此计划创建 [VideoSender]，恢复重建时用同一计划配合新的 [AirPlayClient.ScreenStreamInfo] 再建一次。
+     * @param plan 本次会话的发送配置。
+     * @param screenInfo 本次屏幕流的数据端口和加密参数。
+     * @return 尚未启动的主屏发送端。
      */
     fun newScreenSender(
         plan: ScreenSenderPlan,
@@ -131,6 +142,7 @@ internal class StreamPipeline(
     ): VideoSender {
         lateinit var created: VideoSender
         val hooksVideoObserver = plan.hooks.newVideoFrameObserver()
+        var resumeOnFirstFrame = screenBorrow?.awaitingRebuild == true
         created =
             VideoSender(
                 host = plan.host,
@@ -146,6 +158,10 @@ internal class StreamPipeline(
                 onVideoFrameSent = { bytes ->
                     if (sender === created) {
                         ports.currentClient()?.recordMediaStreamActive()
+                        if (resumeOnFirstFrame && plan.phoneOwnsScreen()) {
+                            resumeOnFirstFrame = false
+                            plan.hooks.onScreenOutputSuspended(false)
+                        }
                     }
                     hooksVideoObserver(bytes)
                 },
@@ -177,9 +193,17 @@ internal class StreamPipeline(
 
     /**
      * 安装主屏流重建闭包。在同一正式 CarLife 会话内，允许资源归还策略接续被车机借屏打断的重建。
-     *
-     * 原实现 4 处 `synchronized(this)`（`this` = SessionController 单例）改经 [CarLifeStreamPorts.withControllerLock]，
-     * 锁身份保持为控制器监视器。
+     * @param plan 本轮复用的发送配置。
+     * @param client 已激活的控制客户端。
+     * @param carLife 获取本轮 CarLife 源。
+     * @param sessionKey 当前控制连接的媒体密钥。
+     * @param displayUuid 目标屏幕标识。
+     * @param diagnosticAttempt 诊断轮次。
+     * @param port 本轮身份和控制通道操作。
+     * @param rebuildOnResourceReturn 是否使用原有的资源归还重建策略。
+     * @param dashboard 自绘显示绑定；空表示 CarWith。
+     * @param releaseOnBorrow 是否允许自绘仪表盘启用本轮高约束借屏实验。
+     * @return 无，安装的操作由控制队列串行调用。
      */
     fun installRecovery(
         plan: ScreenSenderPlan,
@@ -191,22 +215,66 @@ internal class StreamPipeline(
         port: ScreenRecoveryPort,
         rebuildOnResourceReturn: Boolean = false,
         dashboard: DashboardScreenRecovery? = null,
+        releaseOnBorrow: Boolean = false,
     ) {
+        /** 返回待交接的显示或 CarLife 源是否仍属于本轮。 */
+        fun sourceIsCurrent(): Boolean =
+            if (dashboard != null) {
+                dashboard.isCurrent()
+            } else {
+                carLife()?.let { currentFormalSession() === it } == true
+            }
+
+        val borrow =
+            if (releaseOnBorrow && dashboard != null) {
+                ports.log("COMPAT: 自绘 UI 已启用高约束借屏释放实验")
+                ScreenBorrowRelease(client.modes, client.connectionGeneration) release@{ ticket, epoch ->
+                    val previous =
+                        ports.withControllerLock {
+                            val active = sender ?: return@withControllerLock null
+                            if (!port.isScopeActive() || port.isClientCancelled(client) || !port.isCurrentClient(client) ||
+                                !dashboard.isCurrent() || port.phoneOwnsScreen(client) || screenBorrow?.ticket !== ticket ||
+                                client.connectionGeneration != epoch || client.controlChannelClosed ||
+                                !active.isRunning || active.framesSentTotal <= 0
+                            ) {
+                                return@withControllerLock null
+                            }
+                            sender = null
+                            active
+                        } ?: return@release ScreenBorrowRelease.Outcome.Skipped
+                    try {
+                        previous.quiesceForOrderlyStop()
+                        if (!dashboard.detachEncoder()) {
+                            ports.log("SCREEN: 借屏时无法分离自绘编码器")
+                            return@release ScreenBorrowRelease.Outcome.Failed
+                        }
+                        plan.hooks.onScreenOutputSuspended(true)
+                        client.recordMediaStreamSuspended(true, expectedEpoch = epoch)
+                        if (port.teardownScreenStream(client, epoch)) {
+                            ScreenBorrowRelease.Outcome.Released
+                        } else {
+                            ScreenBorrowRelease.Outcome.Failed
+                        }
+                    } catch (error: Exception) {
+                        ports.log("SCREEN: 借屏释放异常：${error.javaClass.simpleName}")
+                        ScreenBorrowRelease.Outcome.Failed
+                    } finally {
+                        previous.stop()
+                    }
+                }
+            } else {
+                null
+            }
         recovery =
             recover@{
-                fun sourceIsCurrent(): Boolean =
-                    if (dashboard != null) {
-                        dashboard.isCurrent()
-                    } else {
-                        carLife()?.let { currentFormalSession() === it } == true
-                    }
-
+                /** 返回本轮连接和主屏归属是否允许继续恢复。 */
                 fun canRestore(): Boolean =
                     port.isScopeActive() &&
                         !port.isClientCancelled(client) &&
                         port.isCurrentClient(client) &&
                         port.phoneOwnsScreen(client)
 
+                /** 按当前归属和显示绑定区分主动放弃与真实失败，返回恢复结果。 */
                 fun failure(): ScreenRecoveryResult =
                     if (!canRestore() || !sourceIsCurrent()) {
                         ScreenRecoveryResult.ABORTED
@@ -220,7 +288,7 @@ internal class StreamPipeline(
                         if (!canRestore() ||
                             !sourceIsCurrent() ||
                             (dashboard == null && output?.sender !== previous) ||
-                            (previous == null && !rebuildOnResourceReturn)
+                            (previous == null && !rebuildOnResourceReturn && borrow?.awaitingRebuild != true)
                         ) {
                             return@withControllerLock false
                         }
@@ -237,7 +305,7 @@ internal class StreamPipeline(
                         else -> "SCREEN: 回原车界面后的 requestUI——仅重建主屏流，保留 CarWith 与音频"
                     },
                 )
-                dashboard?.detachEncoder()
+                if (previousSender != null) dashboard?.detachEncoder()
                 previousSender?.stop()
                 if (!canRestore() || !port.teardownScreenStream(client)) return@recover failure()
                 if (!canRestore()) return@recover ScreenRecoveryResult.ABORTED
@@ -260,7 +328,7 @@ internal class StreamPipeline(
                         !canRestore() ||
                         !port.record(client) ||
                         !canRestore() ||
-                        !replacement.start { surface -> dashboard?.attach(surface) } ||
+                        !(dashboard?.attachEncoder(replacement) ?: replacement.start {}) ||
                         !canRestore()
                     ) {
                         return@recover failure()
@@ -290,6 +358,7 @@ internal class StreamPipeline(
                     }
                 }
             }
+        screenBorrow = borrow
     }
 
     /** 正式会话的 CarLife 源：输出按当前 [output] 路由，旧轮迟到回调被隔离。 */
@@ -436,20 +505,19 @@ internal interface ScreenSenderHooks {
     fun onEnded(sender: VideoSender)
 }
 
-/**
- * 主屏流重建所需的客户端叶子与轮次判据。
- *
- * 全部由控制器按本轮 attempt 装配：`scope.isActive`、`currentClient === client`、`client.cancelled`、
- * `client.modes.phoneOwnsScreen`，以及 teardown/run/record/restored 四个屏幕流叶子。
- */
+/** 本轮自绘屏幕的编码器交接端口，不涉及 CarWith 源。 */
 internal interface DashboardScreenRecovery {
+    /** 返回此自绘显示是否仍属于当前会话。 */
     fun isCurrent(): Boolean
 
-    fun detachEncoder()
+    /** 分离当前编码器但保留显示，返回分离结果。 */
+    fun detachEncoder(): Boolean
 
-    fun attach(surface: Surface)
+    /** 启动 [sender] 并将其编码器接回当前显示，返回启动结果。 */
+    fun attachEncoder(sender: VideoSender): Boolean
 }
 
+/** 主屏流重建所需的客户端叶子与轮次判据，全部由控制器按本轮 attempt 装配。 */
 internal interface ScreenRecoveryPort {
     fun isScopeActive(): Boolean
 
@@ -459,7 +527,11 @@ internal interface ScreenRecoveryPort {
 
     fun phoneOwnsScreen(client: AirPlayClient): Boolean
 
-    fun teardownScreenStream(client: AirPlayClient): Boolean
+    /** 拆除 [client] 的屏幕流；[expectedEpoch] 限定借屏代次，普通恢复为空。返回是否成功。 */
+    fun teardownScreenStream(
+        client: AirPlayClient,
+        expectedEpoch: Long? = null,
+    ): Boolean
 
     fun runScreenStream(
         client: AirPlayClient,

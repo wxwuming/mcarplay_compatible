@@ -1,3 +1,4 @@
+/** 验证回屏和借屏实验的偏好持久化与默认隔离。 */
 package com.mcarplay.app.compat
 
 import android.content.Context
@@ -29,6 +30,17 @@ class CompatibilityPrefsScreenReturnTest {
     @After
     fun tearDown() {
         settings().edit().clear().commit()
+    }
+
+    /** 验证借屏开关默认关闭、可回退且不覆盖已有回屏策略，无返回值。 */
+    @Test
+    fun borrowReleaseIsOffByDefaultAndIndependentOfReturnStrategy() {
+        assertFalse(CompatibilityPrefs.screenBorrowRelease(context))
+        CompatibilityPrefs.setScreenBorrowRelease(context, true)
+        assertTrue(CompatibilityPrefs.screenBorrowRelease(context))
+        assertEquals(ScreenReturnStrategy.OFF, CompatibilityPrefs.screenReturnStrategy(context))
+        CompatibilityPrefs.setScreenBorrowRelease(context, false)
+        assertFalse(CompatibilityPrefs.screenBorrowRelease(context))
     }
 
     @Test

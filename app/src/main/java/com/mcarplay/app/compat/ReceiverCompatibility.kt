@@ -1,3 +1,4 @@
+/** 根据协议能力、用户选择和已有接收端证据集中解析兼容策略。 */
 package com.mcarplay.app.compat
 
 import com.mcarplay.app.iap2.Iap2LinkEngine
@@ -388,6 +389,19 @@ object ReceiverCompatibility {
                     policy.screenReturn
                 },
         )
+
+    /**
+     * 在安装本轮屏幕流时确定借屏实验是否可用，不叠加已有的回屏实验或禁止重建的策略。
+     * @param policy 已解析当前车型及回屏偏好的策略。
+     * @param preset 当前手动预设，通用模式关闭实验。
+     * @param enabled 用户显式启用借屏实验。
+     * @return 是否允许继续按本轮运行时的高约束借屏事件判定。
+     */
+    fun allowScreenBorrowRelease(
+        policy: Policy,
+        preset: VehiclePreset,
+        enabled: Boolean,
+    ): Boolean = enabled && preset != VehiclePreset.GENERIC && policy.screenReturn == ScreenReturnStrategy.OFF
 
     /** 手动奔驰预设的冲突守卫：厂商未知时放行，已知时必须自报 Mercedes-Benz。 */
     private fun manualMercedesAllowed(signals: ReceiverProfile.Signals): Boolean {

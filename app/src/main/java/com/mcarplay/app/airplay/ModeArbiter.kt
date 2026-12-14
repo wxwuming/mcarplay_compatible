@@ -1,3 +1,4 @@
+/** 管理单个 CarPlay 控制连接的屏幕和音频归属、借用与归还约束。 */
 package com.mcarplay.app.airplay
 
 /**
@@ -38,6 +39,11 @@ internal class ModeArbiter {
     private val resources = linkedMapOf(SCREEN to Resource(), MAIN_AUDIO to Resource())
     private var screenRelinquished = false
     private var audioClaimPending = false
+
+    /** 本次高约束借屏的本地身份，区分等待应答期间发生的归还和再次借用，不保存车机标识。 */
+    @Volatile
+    var screenBorrowTicket: ScreenBorrowRelease.Ticket? = null
+        private set
 
     /** 屏幕当前是否归手机（诊断与是否值得补关键帧）。 */
     @get:Synchronized
@@ -92,6 +98,7 @@ internal class ModeArbiter {
         screen.owner = Entity.CONTROLLER
         screen.permanent = Entity.CONTROLLER
         screen.borrowed = false
+        screenBorrowTicket = null
         val rebuild = screenRelinquished
         return UiRequest("用户点图标，拿回主屏（车机约束 $constraint ≤ userInitiated）$audioNote", retake = false, rebuildStream = rebuild)
     }
@@ -167,6 +174,7 @@ internal class ModeArbiter {
      */
     @Synchronized
     fun onUserReturnedToCar(): String {
+        screenBorrowTicket = null
         for (resource in resources.values) {
             resource.owner = Entity.ACCESSORY
             resource.permanent = Entity.ACCESSORY
@@ -209,6 +217,7 @@ internal class ModeArbiter {
             "$name=$owner(约束 $constraint)"
         }
 
+    /** 解析 [container] 的资源请求，按 [initial] 区分初始与运行期归属，返回当前仲裁摘要。 */
     private fun applyRequests(
         container: Map<*, *>?,
         initial: Boolean,
@@ -216,7 +225,10 @@ internal class ModeArbiter {
         val requests = container?.get("resources") as? List<*> ?: return "无资源请求，保持 ${describe()}"
         for (entry in requests) {
             val request = entry as? Map<*, *> ?: continue
-            val resource = resources[(request["resourceID"] as? Number)?.toLong()] ?: continue
+            val rawId = request["resourceID"] as? Number ?: continue
+            val resourceId = rawId.toLong()
+            if (rawId.toDouble() != resourceId.toDouble()) continue
+            val resource = resources[resourceId] ?: continue
             val previousOwner = resource.owner
             val type = (request["transferType"] as? Number)?.toInt() ?: continue
             val priority = (request["transferPriority"] as? Number)?.toInt() ?: PRIORITY_NICE_TO_HAVE
@@ -256,12 +268,18 @@ internal class ModeArbiter {
                     resource.borrowed = false
                 }
             }
-            if (!initial &&
-                (request["resourceID"] as? Number)?.toLong() == SCREEN &&
-                previousOwner == Entity.CONTROLLER &&
-                resource.owner == Entity.ACCESSORY
-            ) {
-                screenRelinquished = true
+            if (resourceId == SCREEN) {
+                val relinquishing = !initial && previousOwner == Entity.CONTROLLER && resource.owner == Entity.ACCESSORY
+                if (relinquishing) screenRelinquished = true
+                screenBorrowTicket =
+                    when {
+                        initial ||
+                            (request["transferType"] as? Number)?.toDouble() != TRANSFER_BORROW.toDouble() ||
+                            (request["transferPriority"] as? Number)?.toDouble() != PRIORITY_USER_INITIATED.toDouble() ||
+                            (request["unborrowConstraint"] as? Number)?.toDouble() != CONSTRAINT_NEVER.toDouble() -> null
+                        relinquishing -> ScreenBorrowRelease.Ticket()
+                        else -> screenBorrowTicket
+                    }
             }
         }
         return describe()

@@ -1,7 +1,11 @@
+/** 主屏发送端与真实回环数据端口的交接、重建和退役回归。 */
 package com.mcarplay.app.session
 
 import android.app.Application
 import com.mcarplay.app.airplay.AirPlayClient
+import com.mcarplay.app.airplay.ModeArbiter
+import com.mcarplay.app.airplay.ScreenBorrowRelease
+import com.mcarplay.app.airplay.ScreenBorrowReplay
 import com.mcarplay.app.carlife.CarLifeSessionRegistry
 import com.mcarplay.app.session.StreamPipelineTestSupport.cipher
 import com.mcarplay.app.session.StreamPipelineTestSupport.client
@@ -12,11 +16,13 @@ import com.mcarplay.app.video.VideoSender
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.SocketTimeoutException
 
 /**
  * Phase 2g-2 I 层：用真实 `VideoSender` + 本机回环数据端口串起「恢复重建 → 重新发布输出」，
@@ -30,6 +36,36 @@ class StreamPipelineIntegrationTest {
     private val client = client()
     private val hooks = RecordingScreenHooks()
     private val session = pipeline.newFormalSession(Application())
+
+    /** 自绘屏替身：记录编码器交接，回环推流用 JVM 外部源替代硬件编码。 */
+    private class Dashboard : DashboardScreenRecovery {
+        /** 当前会话是否还持有显示。 */
+        var current = true
+
+        /** 接受编码器分离的次数。 */
+        var detachCount = 0
+
+        /** 归还时实际接入的发送端。 */
+        var attached: VideoSender? = null
+
+        /** 返回显示的模拟生命周期状态。 */
+        override fun isCurrent(): Boolean = current
+
+        /** 记录分离并返回成功。 */
+        override fun detachEncoder(): Boolean {
+            detachCount++
+            return true
+        }
+
+        /** 启动回环 [sender] 并记录绑定，返回启动结果。 */
+        override fun attachEncoder(sender: VideoSender): Boolean {
+            attached = sender
+            return sender.start {}
+        }
+    }
+
+    /** 本轮保留的自绘显示，不由 CarWith 持有。 */
+    private val dashboard = Dashboard()
 
     @Test
     fun recoveryRebuildsSenderAndReattachesOutput() {
@@ -49,6 +85,110 @@ class StreamPipelineIntegrationTest {
                 port.calls,
             )
             replacement.stop()
+        }
+    }
+
+    /** 验证主动拆除旧发送端后仍能从空槽重建，保留自绘显示和本轮会话，无返回值。 */
+    @Test
+    fun borrowDetachesOnlyTheActiveVideoAndReturnCanStartFromEmptySlot() {
+        withDataServer { server ->
+            val port = readyPort(server)
+            val previous = installDashboard(port)
+            val borrow = checkNotNull(pipeline.screenBorrow)
+            client.modes.onChangeModes(ScreenBorrowReplay.request())
+            port.phoneOwns = false
+            val epoch = client.connectionGeneration
+            assertEquals(ScreenBorrowRelease.Outcome.Released, borrow.releaseAfterAck(borrow.ticket, epoch))
+            assertEquals(listOf("borrow:$epoch"), port.calls)
+            assertEquals(1, dashboard.detachCount)
+            assertFalse(previous.isRunning)
+            assertNull(pipeline.sender)
+            assertNull(pipeline.currentOutput())
+            assertNull(pipeline.currentFormalSession())
+            assertTrue(hooks.suspended.last())
+            assertEquals(ScreenRecoveryResult.ABORTED, recover())
+            client.modes.onChangeModes(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
+            port.phoneOwns = true
+            assertEquals(ScreenRecoveryResult.RESTORED, recover())
+            borrow.endWait()
+            val replacement = checkNotNull(pipeline.sender)
+            try {
+                assertTrue(replacement.isRunning)
+                assertSame(replacement, dashboard.attached)
+                assertEquals(1, dashboard.detachCount)
+                assertNull(pipeline.outputSender())
+                assertNull(pipeline.currentFormalSession())
+                pipeline.clearRecovery()
+                assertNull(pipeline.screenBorrow)
+            } finally {
+                replacement.stop()
+            }
+        }
+    }
+
+    /** 验证出首帧前的高约束借屏不拆除正在启动的发送端，无返回值。 */
+    @Test
+    fun beforeFirstFrameBorrowDoesNotDetachTheSender() {
+        val port = FakeRecoveryPort().apply { phoneOwns = false }
+        val original = installDashboard(port, firstFrame = false)
+        try {
+            client.modes.onChangeModes(ScreenBorrowReplay.request())
+            val borrow = checkNotNull(pipeline.screenBorrow)
+            borrow.releaseAfterAck(borrow.ticket, client.connectionGeneration)
+            assertFalse(borrow.awaitingRebuild)
+            assertTrue(port.calls.isEmpty())
+            assertSame(original, pipeline.sender)
+        } finally {
+            original.stop()
+        }
+    }
+
+    /** 验证开关不改变 CarWith 输出与正常退役，无返回值。 */
+    @Test
+    fun carLifeSourceKeepsItsSenderWhenExperimentIsEnabled() {
+        val original = install(FakeRecoveryPort(), running = true, releaseOnBorrow = true)
+        client.modes.onChangeModes(ScreenBorrowReplay.request())
+        assertNull(pipeline.screenBorrow)
+        assertSame(original, pipeline.outputSender())
+        pipeline.handleEnded(session, "CarWith 退出")
+        assertFalse(original.isRunning)
+    }
+
+    /** 验证 TEARDOWN 拒绝和超时都会显式报告失败并停止旧发送端，无返回值。 */
+    @Test
+    fun refusedOrTimedOutReleaseCannotLeaveAnEmptySenderWaiting() {
+        for (timeout in listOf(false, true)) {
+            val port = FakeRecoveryPort()
+            port.phoneOwns = false
+            port.teardownResult = false
+            if (timeout) port.onTeardown = { throw SocketTimeoutException() }
+            val original = installDashboard(port)
+            val borrow = checkNotNull(pipeline.screenBorrow)
+            client.modes.onChangeModes(ScreenBorrowReplay.request())
+            assertEquals(ScreenBorrowRelease.Outcome.Failed, borrow.releaseAfterAck(borrow.ticket, client.connectionGeneration))
+            assertFalse(borrow.awaitingRebuild)
+            assertFalse(original.isRunning)
+            assertNull(pipeline.sender)
+            client.modes.onChangeModes(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
+        }
+    }
+
+    /** 验证旧代应答和已经销毁的自绘屏均不会摘除发送端，无返回值。 */
+    @Test
+    fun lateBorrowDoesNotDetachTheCurrentSender() {
+        val port = FakeRecoveryPort().apply { phoneOwns = false }
+        val original = installDashboard(port)
+        try {
+            val borrow = checkNotNull(pipeline.screenBorrow)
+            client.modes.onChangeModes(ScreenBorrowReplay.request())
+            assertEquals(ScreenBorrowRelease.Outcome.Skipped, borrow.releaseAfterAck(borrow.ticket, client.connectionGeneration - 1))
+            dashboard.current = false
+            assertEquals(ScreenBorrowRelease.Outcome.Skipped, borrow.releaseAfterAck(borrow.ticket, client.connectionGeneration))
+            assertSame(original, pipeline.sender)
+            assertEquals(0, dashboard.detachCount)
+            assertFalse(borrow.awaitingRebuild)
+        } finally {
+            original.stop()
         }
     }
 
@@ -110,16 +250,35 @@ class StreamPipelineIntegrationTest {
             screenInfo = AirPlayClient.ScreenStreamInfo(7L, dataServer.localPort, cipher())
         }
 
+    /** 用 [port] 绑定自绘显示，按 [firstFrame] 模拟是否已出画，返回旧发送端。 */
+    private fun installDashboard(
+        port: FakeRecoveryPort,
+        firstFrame: Boolean = true,
+    ): VideoSender {
+        val original = sender(running = true)
+        if (firstFrame) {
+            VideoSender::class.java
+                .getDeclaredField("framesSent")
+                .apply { isAccessible = true }
+                .setLong(original, 1L)
+        }
+        pipeline.sender = original
+        pipeline.installRecovery(plan(hooks), client, { null }, null, "display", "a", port, dashboard = dashboard, releaseOnBorrow = true)
+        return original
+    }
+
+    /** 用 [port] 安装恢复操作；按 [running] 与 [releaseOnBorrow] 初始化发送状态和实验，返回原发送端。 */
     private fun install(
         port: FakeRecoveryPort,
         running: Boolean,
+        releaseOnBorrow: Boolean = false,
     ): VideoSender {
         val original = sender()
         if (running) setSenderRunning(original, true)
         pipeline.claim(CarLifeSessionRegistry.Owner.FORMAL, session)
         pipeline.sender = original
         pipeline.publishOutput("a", original)
-        pipeline.installRecovery(plan(hooks), client, { session }, null, "display", "a", port)
+        pipeline.installRecovery(plan(hooks), client, { session }, null, "display", "a", port, releaseOnBorrow = releaseOnBorrow)
         return original
     }
 

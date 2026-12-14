@@ -1,3 +1,4 @@
+/** 以本地 RTSP 对端验证屏幕流协商、独立拆除和会话重用。 */
 package com.mcarplay.app.airplay
 
 import com.mcarplay.app.compat.VehiclePreset
@@ -62,6 +63,57 @@ class ScreenStreamLifecycleTest {
         }
         assertTrue(requests.last().body.isEmpty())
         assertEquals(1, requests.count { it.path == "/setup" })
+    }
+
+    /** 验证过期的借屏指令不会拆流，实际归还不会再发一条拆流或 RECORD，无返回值。 */
+    @Test
+    fun borrowTeardownIsScopedToLiveGenerationAndOnlyScreen() {
+        val requests =
+            exchange(BORROW_REQUEST_COUNT) { client ->
+                assertTrue(client.record())
+                assertNotNull(client.runScreenStream(null, "display-test"))
+                val epoch = client.connectionGeneration
+                assertFalse(client.teardownScreenStream(epoch.inc()))
+                assertTrue(client.teardownScreenStream(epoch))
+                assertTrue(client.sessionActive)
+                assertTrue(client.teardownScreenStream())
+                assertNotNull(client.runScreenStream(null, "display-test"))
+                assertTrue(client.record())
+                client.beginOrderlyStop()
+                assertFalse(client.teardownScreenStream(epoch))
+                assertTrue(client.teardownSession())
+            }
+        assertEquals(listOf("RECORD", "SETUP", "TEARDOWN", "SETUP", "TEARDOWN", "TEARDOWN"), requests.map { it.method })
+        val released = requests.first { it.method == "TEARDOWN" }
+        val stream = (released.body["streams"] as List<*>).single() as Map<*, *>
+        assertEquals(SCREEN_TYPE, stream["type"])
+        assertEquals("display-test", stream["uuid"])
+        assertTrue(requests.last().body.isEmpty())
+    }
+
+    /** 验证手机在借屏期间主动断开只结束剩余会话，不重复拆已释放的主屏，无返回值。 */
+    @Test
+    fun orderlyStopDuringBorrowDoesNotRepeatScreenTeardown() {
+        val requests =
+            exchange(BORROW_STOP_REQUEST_COUNT) { client ->
+                assertTrue(client.record())
+                assertNotNull(client.runScreenStream(null, "display-test"))
+                assertTrue(client.teardownScreenStream(client.connectionGeneration))
+                assertTrue(client.stopLikeIphone())
+            }
+        assertEquals(listOf("RECORD", "SETUP", "TEARDOWN", "TEARDOWN"), requests.map { it.method })
+        assertTrue(requests.last().body.isEmpty())
+    }
+
+    private companion object {
+        /** 激活、两次建流、两次拆流和会话结束的请求总数。 */
+        const val BORROW_REQUEST_COUNT = 6
+
+        /** 激活、建流、借屏释放和有序结束会话的请求总数。 */
+        const val BORROW_STOP_REQUEST_COUNT = 4
+
+        /** AirPlay 主屏视频流协议类型。 */
+        const val SCREEN_TYPE = 110L
     }
 
     @Test

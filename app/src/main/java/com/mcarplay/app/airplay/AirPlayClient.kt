@@ -1,3 +1,4 @@
+/** 单个接收端的 AirPlay 控制连接、会话协商及媒体流生命周期。 */
 package com.mcarplay.app.airplay
 
 import android.content.Context
@@ -431,6 +432,13 @@ class AirPlayClient(
 
     @Volatile
     private var screenStreamUuid: String? = null
+
+    /** 串行化借屏、回屏和手动断开对同一屏幕流的拆除，避免重复发送 TEARDOWN。 */
+    private val screenTeardownLock = Any()
+
+    /** 已确认借屏拆流、尚未重新 SETUP 的控制代次；未曾建流仍须沿用原有序断开。 */
+    @Volatile
+    private var borrowedScreenEpoch: Long? = null
 
     @Volatile
     private var networkIapAuthenticated = false
@@ -923,6 +931,7 @@ class AirPlayClient(
         initialSetupWritten.set(false)
         sessionSetupAccepted = false
         screenStreamUuid = null
+        borrowedScreenEpoch = null
         // 会话结束前记下 MIB3 订阅情况（issue #62）：突发后一条订阅都没有是「车机不认本会话」
         // 的强证据，必须进报告而不是只靠缺席推断。iapLink 由 synchronized(this) 保护，快照必须在
         // 锁内取；日志在锁外打，避免持锁做诊断 I/O。
@@ -1320,18 +1329,30 @@ class AirPlayClient(
         val announced = sendOrderlyIapAnnouncement { iapLink?.announceWirelessUnavailable() == true }
         log("AIRPLAY: 有序断开——0x4E0D 无线不可用${if (announced) "已尝试投递" else "未确认投递"}")
         if (announced) pauseQuietly(ORDERLY_STOP_STEP_MILLIS)
-        val screenBody =
-            BinaryPlist.encode(
-                linkedMapOf("streams" to listOf(linkedMapOf<String, Any?>("type" to SCREEN_STREAM_TYPE))),
-            )
-        teardown(screenBody, "屏幕流")
+        synchronized(screenTeardownLock) {
+            if (borrowedScreenEpoch != connectionEpoch) {
+                val screenBody =
+                    BinaryPlist.encode(
+                        linkedMapOf("streams" to listOf(linkedMapOf<String, Any?>("type" to SCREEN_STREAM_TYPE))),
+                    )
+                teardown(screenBody, "屏幕流")
+            }
+        }
         pauseQuietly(ORDERLY_STOP_STEP_MILLIS)
         return teardown(ByteArray(0), "会话")
     }
 
+    /**
+     * 发出有界拆除请求，保留正常有序断开与单流清理各自的请求体格式。
+     * @param body 原始请求体，屏幕流为二进制 plist。
+     * @param label 脱敏日志中的目标名称。
+     * @param expectedEpoch 借屏时限制为运行中的当前代次，常规清理时允许进入停止阶段。
+     * @return 对端是否确认拆除。
+     */
     private fun teardown(
         body: ByteArray,
         label: String,
+        expectedEpoch: Long? = null,
     ): Boolean =
         try {
             val (statusLine, _) =
@@ -1341,7 +1362,8 @@ class AirPlayClient(
                     body,
                     timeoutMillis = TEARDOWN_TIMEOUT_MILLIS,
                     contentType = "application/x-apple-binary-plist",
-                    allowDuringStop = true,
+                    allowDuringStop = expectedEpoch == null,
+                    expectedEpoch = expectedEpoch,
                 )
             log("AIRPLAY: TEARDOWN（$label）[$statusLine]")
             statusLine.contains("200")
@@ -3003,46 +3025,37 @@ class AirPlayClient(
         // MIB3：屏幕流 SETUP 200 拿到 dataPort 后，真机此时在控制通道发 detect（Frida
         // 时序：screen SETUP → phone detect on control → HU SYN on control）。见 armMib3VirtualLink。
         armMib3VirtualLink()
+        borrowedScreenEpoch = null
         screenStreamUuid = streamUuid
         return ScreenStreamInfo(connectionId, dataPort, cipher)
     }
 
-    fun teardownScreenStream(): Boolean {
-        val uuid = screenStreamUuid ?: return true
-        val body = linkedMapOf("streams" to listOf(linkedMapOf<String, Any?>("type" to SCREEN_STREAM_TYPE, "uuid" to uuid)))
-        val success = sendTeardown(body, "屏幕流")
-        if (success && screenStreamUuid == uuid) screenStreamUuid = null
-        return success
-    }
+    /**
+     * 只拆除当前屏幕流，不结束音频或控制连接。
+     * @param expectedEpoch 借屏声明所属代次；常规回屏或有序断开不传。
+     * @return 屏幕流已经不存在或拆除成功时为 true，过期请求或拒绝时为 false。
+     */
+    fun teardownScreenStream(expectedEpoch: Long? = null): Boolean =
+        synchronized(screenTeardownLock) {
+            if (expectedEpoch != null && (cancelled || !isConnectionCurrent(expectedEpoch))) return@synchronized false
+            val uuid = screenStreamUuid ?: return@synchronized true
+            val body = linkedMapOf("streams" to listOf(linkedMapOf<String, Any?>("type" to SCREEN_STREAM_TYPE, "uuid" to uuid)))
+            val success = teardown(BinaryPlist.encode(body), "屏幕流", expectedEpoch)
+            if (success && screenStreamUuid == uuid && (expectedEpoch == null || expectedEpoch == connectionEpoch)) {
+                screenStreamUuid = null
+                borrowedScreenEpoch = expectedEpoch
+            }
+            success
+        }
 
+    /** 先释放仍在使用的主屏，再拆整个会话，返回全部必要操作是否成功。 */
     fun teardownSession(): Boolean {
         if (!sessionSetupAccepted && screenStreamUuid == null) return true
         val screenStopped = teardownScreenStream()
-        val sessionStopped = sendTeardown(linkedMapOf(), "会话")
+        val sessionStopped = teardown(BinaryPlist.encode(emptyMap<String, Any>()), "会话")
         if (sessionStopped) sessionSetupAccepted = false
         return screenStopped && sessionStopped
     }
-
-    private fun sendTeardown(
-        body: Map<String, Any?>,
-        target: String,
-    ): Boolean =
-        try {
-            val (status, _) =
-                request(
-                    "TEARDOWN",
-                    "/",
-                    BinaryPlist.encode(body),
-                    timeoutMillis = 1_500,
-                    contentType = "application/x-apple-binary-plist",
-                    allowDuringStop = true,
-                )
-            log("AIRPLAY: TEARDOWN（$target）[$status]")
-            status.contains("200")
-        } catch (error: IOException) {
-            log("AIRPLAY: TEARDOWN（$target）失败 - ${error.message}")
-            false
-        }
 
     /** 激活本条控制连接的会话。并发调用共享一次 RECORD 的结果，超时后由新连接重新启动。 */
     fun record(timeoutMillis: Int = 10_000): Boolean {

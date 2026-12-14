@@ -1,3 +1,4 @@
+/** 串行处理主屏归属声明、回屏检查及推流期间的邀请。 */
 package com.mcarplay.app.airplay
 
 import com.mcarplay.app.compat.ReceiverCompatibility
@@ -101,6 +102,53 @@ internal class ScreenOwnership<C : Any>(
         }
     }
 
+    /**
+     * 读线程发现控制通道关闭时，把无发送端的借屏等待交给控制队列收尾。
+     * @param client 收到 EOF 的客户端。
+     * @param stillClosed 在控制队列复核该连接是否仍关闭。
+     * @return 无；未拆屏、已恢复或已被替换的会话不受影响。
+     */
+    fun onControlChannelClosed(
+        client: C,
+        stillClosed: () -> Boolean,
+    ) {
+        val borrow = runtime.screenBorrow(client) ?: return
+        scheduling.executeControl {
+            if (borrow.awaitingRebuild && stillClosed()) {
+                failBorrow(client, borrow, "等待归还时控制连接已关闭")
+            }
+        }
+    }
+
+    /** 仅在 [client] 和 [borrow] 仍属同一轮时记录 [reason] 并结束本轮，无返回值。 */
+    private fun failBorrow(
+        client: C,
+        borrow: ScreenBorrowRelease,
+        reason: String,
+    ) {
+        if (runtime.connectCancelled ||
+            runtime.currentClient !== client ||
+            clients.isCancelled(client) ||
+            clients.generation(client) != borrow.generation ||
+            runtime.screenBorrow(client) !== borrow
+        ) {
+            return
+        }
+        log("SCREEN: 借屏交接失败：$reason")
+        borrow.endWait()
+        runtime.onRecoveryFailed(client)
+    }
+
+    /**
+     * 合并并异步执行同一客户端的资源声明。
+     * @param client 发起请求的控制客户端。
+     * @param reason 日志中的事件起因。
+     * @param requestKeyFrame 是否在确认归属后请求关键帧。
+     * @param retakeScreen 是否尝试让出再拿回。
+     * @param rebuildStream 是否请求重建屏幕流。
+     * @param takeBackRetried 本次是否为回屏重试。
+     * @return 无，所有网络动作都在控制队列执行。
+     */
     fun enqueueModesAssert(
         client: C,
         reason: String,
@@ -137,7 +185,8 @@ internal class ScreenOwnership<C : Any>(
                 return@control
             }
             // 用户点图标时主屏本就归手机：车机停在原车界面却不认这个归属，先报让出、再报拿回
-            val rebuildOnResourceReturn = runtime.receiverPolicy(client).rebuildScreenOnResourceReturn
+            val borrow = runtime.screenBorrow(client)
+            val rebuildOnResourceReturn = runtime.receiverPolicy(client).rebuildScreenOnResourceReturn || borrow?.awaitingRebuild == true
             if (request.retakeScreen &&
                 clients.phoneOwnsScreen(client) &&
                 !(rebuildOnResourceReturn && clients.screenNeedsRebuild(client))
@@ -156,6 +205,8 @@ internal class ScreenOwnership<C : Any>(
             ) {
                 return@control
             }
+            val ticket = borrow?.ticket
+            val returningBorrow = borrow?.awaitingRebuild == true && clients.phoneOwnsScreen(client)
             val asserted = clients.assertModes(client, releaseScreen = false, expectedEpoch = connectionGeneration)
             if (runtime.connectCancelled ||
                 runtime.currentClient !== client ||
@@ -163,18 +214,47 @@ internal class ScreenOwnership<C : Any>(
             ) {
                 return@control
             }
+            if (borrow != null && ticket != null && asserted && !runtime.sessionStarting && runtime.videoRunning) {
+                when (borrow.releaseAfterAck(ticket, connectionGeneration)) {
+                    ScreenBorrowRelease.Outcome.Skipped -> Unit
+                    ScreenBorrowRelease.Outcome.Released -> {
+                        log("SCREEN: 已确认借屏并释放主屏流，等待车机归还")
+                        return@control
+                    }
+                    ScreenBorrowRelease.Outcome.Failed -> {
+                        failBorrow(client, borrow, "未能释放主屏流")
+                        return@control
+                    }
+                }
+            }
+            if (borrow?.awaitingRebuild == true) {
+                if (!returningBorrow || !clients.phoneOwnsScreen(client)) return@control
+                if (!asserted) {
+                    failBorrow(client, borrow, "归还声明未获确认")
+                    return@control
+                }
+            }
             val rebuildScreen = if (rebuildOnResourceReturn) clients.screenNeedsRebuild(client) else request.rebuildStream
             val restoreScreen =
                 (request.requestKeyFrame || (rebuildOnResourceReturn && rebuildScreen)) && asserted && clients.phoneOwnsScreen(client)
             val recovery = runtime.readRecovery()
             if (restoreScreen && rebuildScreen && recovery != null) {
                 when (recovery()) {
-                    RecoveryOutcome.ABORTED -> return@control
-                    RecoveryOutcome.FAILED -> {
-                        runtime.onRecoveryFailed(client)
+                    RecoveryOutcome.ABORTED -> {
+                        if (borrow?.awaitingRebuild == true && clients.phoneOwnsScreen(client)) {
+                            failBorrow(client, borrow, "归还后显示绑定失效")
+                        }
                         return@control
                     }
-                    RecoveryOutcome.RESTORED -> Unit
+                    RecoveryOutcome.FAILED -> {
+                        if (borrow?.awaitingRebuild == true) {
+                            failBorrow(client, borrow, "归还后无法重建屏幕流")
+                        } else {
+                            runtime.onRecoveryFailed(client)
+                        }
+                        return@control
+                    }
+                    RecoveryOutcome.RESTORED -> borrow?.endWait()
                 }
             }
             if (runtime.connectCancelled ||
@@ -347,6 +427,9 @@ internal interface ScreenOwnershipRuntime<C : Any> {
     val forceKeyFrameCount: Int
 
     fun readRecovery(): (() -> RecoveryOutcome)?
+
+    /** 返回 [client] 本轮安装的借屏实验，未启用或已退役返回空。 */
+    fun screenBorrow(client: C): ScreenBorrowRelease? = null
 
     fun reprime()
 

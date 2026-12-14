@@ -1,3 +1,4 @@
+/** 为主屏生命周期测试提供可记录网络操作和控制器状态的替身。 */
 package com.mcarplay.app.session
 
 import com.mcarplay.app.airplay.AirPlayClient
@@ -234,8 +235,12 @@ internal class FakeRecoveryPort : ScreenRecoveryPort {
 
     override fun phoneOwnsScreen(client: AirPlayClient): Boolean = phoneOwns
 
-    override fun teardownScreenStream(client: AirPlayClient): Boolean {
-        calls += "teardown"
+    /** 记录 [client] 的屏幕拆除及可选借屏代次 [expectedEpoch]，返回模拟应答。 */
+    override fun teardownScreenStream(
+        client: AirPlayClient,
+        expectedEpoch: Long?,
+    ): Boolean {
+        calls += if (expectedEpoch == null) "teardown" else "borrow:$expectedEpoch"
         onTeardown?.invoke()
         return teardownResult
     }

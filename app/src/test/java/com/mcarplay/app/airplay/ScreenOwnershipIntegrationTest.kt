@@ -1,3 +1,4 @@
+/** 使用可调度控制队列回放主屏交接、失败与迟到事件。 */
 package com.mcarplay.app.airplay
 
 import com.mcarplay.app.compat.ReceiverCompatibility
@@ -41,6 +42,12 @@ class ScreenOwnershipIntegrationTest {
         var generation = 7L
         var connectionCurrent = true
 
+        /** 未安装时模拟默认关闭的策略。 */
+        var borrow: ScreenBorrowRelease? = null
+
+        /** 控制通道应答前注入资源变更或失败。 */
+        var acknowledge: () -> Boolean = { true }
+
         val ownership =
             ScreenOwnership<Any>(
                 clients =
@@ -56,6 +63,9 @@ class ScreenOwnershipIntegrationTest {
 
                         override fun phoneOwnsScreen(client: Any) = modes.phoneOwnsScreen
 
+                        /** 返回 [client] 是否已让出过主屏且尚未恢复。 */
+                        override fun screenNeedsRebuild(client: Any) = modes.screenNeedsRebuild
+
                         override fun modesDescription(client: Any) = modes.describe()
 
                         override fun assertModes(
@@ -65,7 +75,7 @@ class ScreenOwnershipIntegrationTest {
                         ): Boolean {
                             assertCalls += releaseScreen to expectedEpoch
                             if (releaseScreen) releasePayloads += modes.resourcesPayload(releaseScreen = true)
-                            return true
+                            return acknowledge()
                         }
                     },
                 runtime =
@@ -76,6 +86,9 @@ class ScreenOwnershipIntegrationTest {
                         override val videoRunning: Boolean get() = this@Harness.videoRunning
                         override val touchCount: Int get() = touches
                         override val forceKeyFrameCount: Int get() = keyFrames
+
+                        /** 返回 [client] 在此轮安装的可选借屏交接。 */
+                        override fun screenBorrow(client: Any) = borrow
 
                         override fun readRecovery(): (() -> RecoveryOutcome)? =
                             recovery?.let { recover ->
@@ -134,6 +147,19 @@ class ScreenOwnershipIntegrationTest {
                 log = { logs += it },
             )
 
+        /** 用 [release] 模拟本代执行的拆流动作，返回安装的借屏交接对象。 */
+        fun installBorrow(
+            release: (ScreenBorrowRelease.Ticket, Long) -> ScreenBorrowRelease.Outcome = { _, _ -> ScreenBorrowRelease.Outcome.Released },
+        ): ScreenBorrowRelease = ScreenBorrowRelease(modes, generation, release).also { borrow = it }
+
+        /** 将 [params] 交由实际仲裁器处理并执行一次资源声明，无返回值。 */
+        fun change(params: Map<*, *>) {
+            modes.onChangeModes(params)
+            ownership.enqueueModesAssert(token, "changeModes", requestKeyFrame = false)
+            runNextControl()
+        }
+
+        /** 执行下一个串行控制任务，无返回值。 */
         fun runNextControl() {
             val task = controlTasks.removeFirst()
             task()
@@ -147,6 +173,152 @@ class ScreenOwnershipIntegrationTest {
         }
     }
 
+    /** 验证借用仅拆一次，保留音频、拒绝抢屏，归还后无需 requestUI 即可重建，无返回值。 */
+    @Test
+    fun acknowledgedBorrowReleasesOnceAndUnborrowAloneRestores() {
+        val harness = Harness()
+        val released = mutableListOf<Long>()
+        harness.installBorrow { _, epoch ->
+            released.add(epoch)
+            ScreenBorrowRelease.Outcome.Released
+        }
+        harness.recovery = {
+            harness.modes.onScreenStreamRestored()
+            RecoveryOutcome.RESTORED
+        }
+        harness.change(ScreenBorrowReplay.request())
+        harness.change(ScreenBorrowReplay.request())
+        assertEquals(listOf(harness.generation), released)
+        assertTrue(harness.modes.phoneOwnsAudio)
+        assertFalse(harness.modes.onUserRequestedUi().allowed)
+        assertTrue(harness.borrow!!.awaitingRebuild)
+        assertEquals(0, harness.localFrameCalls)
+        harness.videoRunning = false
+        harness.change(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
+        assertEquals(1, harness.recoveryCalls)
+        assertEquals(1, harness.localFrameCalls)
+        assertFalse(harness.borrow!!.awaitingRebuild)
+        assertTrue(harness.modes.phoneOwnsScreen)
+        harness.change(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
+        assertEquals(1, harness.recoveryCalls)
+    }
+
+    /** 验证未启用、未出画、启动期、拒绝、旧轮与应答期间归还均不拆流，无返回值。 */
+    @Test
+    fun borrowCannotTearDownBeforeLiveAcknowledgement() {
+        val normal = Harness()
+        normal.change(ScreenBorrowReplay.request())
+        normal.change(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
+        assertEquals(0, normal.recoveryCalls)
+        val rejected = Harness().apply { acknowledge = { false } }
+        val replaced =
+            Harness().apply {
+                acknowledge = {
+                    connectionCurrent = false
+                    true
+                }
+            }
+        val returned =
+            Harness().apply {
+                acknowledge = {
+                    modes.onChangeModes(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
+                    modes.onChangeModes(ScreenBorrowReplay.request())
+                    true
+                }
+            }
+        val starting = Harness().apply { sessionStarting = true }
+        val inactive = Harness().apply { videoRunning = false }
+        for (harness in listOf(rejected, replaced, returned, starting, inactive)) {
+            harness.installBorrow { _, _ -> error("不能拆流") }
+            harness.change(ScreenBorrowReplay.request())
+            assertFalse(harness.borrow!!.awaitingRebuild)
+        }
+    }
+
+    /** 验证非目标资源、非借用、低优先级与无明确约束的场景不触发，无返回值。 */
+    @Test
+    fun onlyExplicitHighConstraintScreenBorrowFromPhoneQualifies() {
+        val requests =
+            listOf(
+                ScreenBorrowReplay.request(resource = ModeArbiter.MAIN_AUDIO),
+                ScreenBorrowReplay.request(resource = ScreenBorrowReplay.INVALID_SCREEN_ID),
+                ScreenBorrowReplay.request(transfer = ModeArbiter.TRANSFER_TAKE),
+                ScreenBorrowReplay.request(priority = ModeArbiter.PRIORITY_NICE_TO_HAVE),
+                ScreenBorrowReplay.request(constraint = ModeArbiter.CONSTRAINT_ANYTIME),
+                ScreenBorrowReplay.request(constraint = null),
+            )
+        for (params in requests) {
+            val harness = Harness()
+            harness.installBorrow { _, _ -> error("不应拆除非目标流") }
+            harness.change(params)
+        }
+        val initial = Harness()
+        initial.modes.applyInitial(ScreenBorrowReplay.request())
+        initial.installBorrow { _, _ -> error("启动时车机已持有主屏") }
+        initial.change(ScreenBorrowReplay.request())
+    }
+
+    /** 验证拆流未获确认时结束本轮，代次已更换时不误断新连接，无返回值。 */
+    @Test
+    fun failedReleaseEndsOnlyTheOriginalAttempt() {
+        for (replaced in listOf(false, true)) {
+            val harness = Harness()
+            val borrow =
+                harness.installBorrow { _, _ ->
+                    if (replaced) harness.generation++
+                    ScreenBorrowRelease.Outcome.Failed
+                }
+            harness.change(ScreenBorrowReplay.request())
+            assertFalse(borrow.awaitingRebuild)
+            assertEquals(!replaced, "FAILED" in harness.logs)
+            assertEquals(0, harness.recoveryCalls)
+        }
+    }
+
+    /** 验证借屏等待时控制通道关闭只收尾一次，恢复、迟到和换轮都不误断，无返回值。 */
+    @Test
+    fun controlEofEndsOnlyAnUnrestoredBorrowOnThatConnection() {
+        val live = Harness()
+        val reconnected = Harness()
+        val retired = Harness()
+        val restored = Harness()
+        val open = Harness()
+        val normal = Harness()
+        for (harness in listOf(live, reconnected, retired, restored, open, normal)) {
+            val borrow = harness.installBorrow()
+            if (harness !== normal) harness.change(ScreenBorrowReplay.request())
+            harness.ownership.onControlChannelClosed(harness.token) { harness !== open }
+            harness.ownership.onControlChannelClosed(harness.token) { harness !== open }
+            when (harness) {
+                reconnected -> harness.generation++
+                retired -> harness.installBorrow()
+                restored -> borrow.endWait()
+            }
+            harness.runNextControl()
+            harness.runNextControl()
+            assertEquals(if (harness === live) 1 else 0, harness.logs.count { it == "FAILED" })
+        }
+        assertFalse(live.borrow!!.awaitingRebuild)
+    }
+
+    /** 验证归还未获确认、显示退出或恢复失败都不会挂在等待中，无返回值。 */
+    @Test
+    fun rejectedReturnAndLostDashboardEndTheBorrow() {
+        for (outcome in listOf(null, RecoveryOutcome.ABORTED, RecoveryOutcome.FAILED)) {
+            val harness = Harness()
+            val borrow = harness.installBorrow()
+            harness.change(ScreenBorrowReplay.request())
+            harness.videoRunning = false
+            harness.acknowledge = { outcome != null }
+            harness.recovery = { checkNotNull(outcome) }
+            harness.change(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
+            assertFalse(borrow.awaitingRebuild)
+            assertTrue("FAILED" in harness.logs)
+            assertEquals(0, harness.localFrameCalls)
+        }
+    }
+
+    /** 验证原先的手动返回车机流程能重建流，无返回值。 */
     @Test
     fun requestUiAfterReturningToCarRestoresStreamAndClearsRelinquished() {
         val h = Harness()

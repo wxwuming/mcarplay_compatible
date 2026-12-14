@@ -1,10 +1,10 @@
+/** 编排连接轮次、传输生命周期、媒体源和用户会话状态。 */
 package com.mcarplay.app
 
 import android.content.Context
 import android.net.Network
 import android.os.SystemClock
 import android.view.KeyEvent
-import android.view.Surface
 import androidx.annotation.StringRes
 import com.mcarplay.app.airplay.AirPlayClient
 import com.mcarplay.app.airplay.AirPlayNightMode
@@ -13,6 +13,7 @@ import com.mcarplay.app.airplay.ExplicitStartClaimRetryTracker
 import com.mcarplay.app.airplay.ExplicitStartScreenClaim
 import com.mcarplay.app.airplay.PairVerifyClient
 import com.mcarplay.app.airplay.RecoveryOutcome
+import com.mcarplay.app.airplay.ScreenBorrowRelease
 import com.mcarplay.app.airplay.ScreenOwnership
 import com.mcarplay.app.airplay.ScreenOwnershipClient
 import com.mcarplay.app.airplay.ScreenOwnershipRuntime
@@ -598,6 +599,18 @@ object SessionController {
             streamPipeline.sender = value
         }
 
+    /** 已按借屏请求释放视频口但仍保有控制连接的会话，不能被普通蓝牙重连覆盖。 */
+    internal val awaitingScreenReturn: Boolean
+        get() {
+            val borrow = streamPipeline.screenBorrow ?: return false
+            val client = currentClient ?: return false
+            return borrow.awaitingRebuild &&
+                borrow.belongsTo(client.modes, client.connectionGeneration) &&
+                client.sessionActive &&
+                !client.controlChannelClosed &&
+                !client.cancelled
+        }
+
     // ---- 「显示」运行时生效值（会话建立时快照；英雄卡展示运行时值而非偏好值）----
 
     /** 本会话流分辨率缩放百分比（按车机分辨率的百分比生成；100=原尺寸）。 */
@@ -1100,7 +1113,9 @@ object SessionController {
     fun retryReceiverDetection(context: Context): Boolean {
         val target = TargetDevicePrefs.get(context) ?: return false
         if (ReceiverDetectionRuntime.binding(target.address) != ReceiverDetectionRuntime.detection.snapshot()?.binding) return false
-        if (videoSender?.isRunning == true || sessionStarting.get() || !ReceiverDetectionRuntime.retryBluetooth()) return false
+        if (videoSender?.isRunning == true || awaitingScreenReturn || sessionStarting.get() || !ReceiverDetectionRuntime.retryBluetooth()) {
+            return false
+        }
         disconnect(context, DiagnosticCode.SUPERSEDED, preserveDetection = true)
         startConnection(context)
         return true
@@ -1516,6 +1531,7 @@ object SessionController {
     /** 会话是否活跃（推出流进程或 BT 任一在跑）。 */
     fun isSessionRunning(): Boolean =
         videoSender?.isRunning == true ||
+            awaitingScreenReturn ||
             bluetoothServer?.isRunning == true ||
             bluetoothClient?.isRunning == true
 
@@ -1639,7 +1655,7 @@ object SessionController {
         val policy = client?.receiverCompatibility() ?: ReceiverCompatibility.resolve(ReceiverProfile.Signals())
         return ReceiverCompatibility.bluetoothLossAction(
             policy,
-            videoSender?.isRunning == true,
+            videoSender?.isRunning == true || awaitingScreenReturn,
             client?.networkHandoffReady == true,
             client?.bluetoothReleaseRequested == true,
             client?.setupHandoffStarted == true,
@@ -2495,7 +2511,7 @@ object SessionController {
                 // Phase 1，2026-10-15 实测「连上后自动断开」循环的推手之一）：此时再走绑定
                 // 流程会 release+重绑进程网络（扰动正在推流的 socket）、force 重注册 ctrl
                 // mDNS（DiPlay 视为手机重新上线、再拉一轮 RFCOMM）。只刷新密码缓存。
-                if (videoSender?.isRunning == true) {
+                if (videoSender?.isRunning == true || awaitingScreenReturn) {
                     if (wifi.ssid.isNotBlank()) {
                         carWifiState.remember(wifi.ssid, wifi.passphrase)
                         rememberAccessoryWifi(wifi, wifiCacheBinding(wifi.observation))
@@ -3330,7 +3346,7 @@ object SessionController {
         if (endpoint.hasCompleteWifiCredentials) {
             endpoint.peerAddress?.let { handoffOwnership.setWifiPeer(endpoint.observation, it) }
         }
-        if (videoSender?.isRunning == true) {
+        if (videoSender?.isRunning == true || awaitingScreenReturn) {
             appendLog(">>> [$source] 0x4301 晚到（推流中）——忽略冗余端点")
             return
         }
@@ -3723,6 +3739,10 @@ object SessionController {
                     override val touchCount get() = this@SessionController.touchLogCount
                     override val forceKeyFrameCount get() = this@SessionController.forceKeyFrameCount
 
+                    /** 仅返回当前 [client] 对应轮次的借屏交接，退役后返回空。 */
+                    override fun screenBorrow(client: AirPlayClient): ScreenBorrowRelease? =
+                        streamPipeline.screenBorrow?.takeIf { it.belongsTo(client.modes, client.connectionGeneration) && !client.cancelled }
+
                     override fun readRecovery(): (() -> RecoveryOutcome)? =
                         streamPipeline.recoveryOrNull()?.let { recover ->
                             {
@@ -4044,7 +4064,10 @@ object SessionController {
                     null
                 },
         ).also { created ->
-            created.onControlChannelClosed = { retryBufferedInvite(created) }
+            created.onControlChannelClosed = {
+                retryBufferedInvite(created)
+                screenOwnership.onControlChannelClosed(created) { created.controlChannelClosed }
+            }
             created.onMilestone = onMilestone
             // 车机媒体键（iAP2 0x6802 通路）：方向盘/面板的上一曲、下一曲。
             // 放在这里而不是调用点，保证重连重建 client 时也挂得上。
@@ -4113,7 +4136,7 @@ object SessionController {
         // RFCOMM 重连并重发 0x4301。此时重启配对会 retireSession 掉健康会话
         // （编码器 stop 竞态 = 「连上后自动断开」循环的根因）。推流中的端点一律忽略；
         // 真断连时推流自行终止（isRunning=false），下一个端点自然接续重连。
-        if (videoSender?.isRunning == true) {
+        if (videoSender?.isRunning == true || awaitingScreenReturn) {
             explicitStartScreenClaim.cancel(explicitStartScreenClaimLease)
             rejectPreAcquired()
             appendLog(">>> [$source] 会话推流中——忽略冗余端点（接收端周期重连的重复 0x4301）")
@@ -4946,19 +4969,24 @@ object SessionController {
                                             displayUuid = displayUuid,
                                             diagnosticAttempt = diagnosticAttempt,
                                             rebuildOnResourceReturn = rebuildOnResourceReturn,
+                                            releaseOnBorrow =
+                                                ReceiverCompatibility.allowScreenBorrowRelease(
+                                                    currentScreenReturnPolicy(client),
+                                                    VehiclePresetRuntime.current,
+                                                    CompatibilityPrefs.screenBorrowRelease(context),
+                                                ),
                                             dashboard =
                                                 if (useDashboard) {
                                                     object : DashboardScreenRecovery {
                                                         override fun isCurrent(): Boolean =
                                                             dashboard.get()?.let { dashboardProjection.get() === it } == true
 
-                                                        override fun detachEncoder() {
-                                                            dashboard.get()?.detachEncoder()
-                                                        }
+                                                        /** 移除旧编码器的 Surface，返回自绘屏是否已确认分离。 */
+                                                        override fun detachEncoder(): Boolean = dashboard.get()?.detachEncoder() == true
 
-                                                        override fun attach(surface: Surface) {
-                                                            checkNotNull(dashboard.get()).attach(surface)
-                                                        }
+                                                        /** 将 [sender] 的新编码器绑定到原有自绘屏，返回启动结果。 */
+                                                        override fun attachEncoder(sender: VideoSender): Boolean =
+                                                            sender.start { surface -> checkNotNull(dashboard.get()).attach(surface) }
                                                     }
                                                 } else {
                                                     null
@@ -4974,8 +5002,11 @@ object SessionController {
                                                     override fun phoneOwnsScreen(client: AirPlayClient): Boolean =
                                                         client.modes.phoneOwnsScreen
 
-                                                    override fun teardownScreenStream(client: AirPlayClient): Boolean =
-                                                        client.teardownScreenStream()
+                                                    /** 按可选代次 [expectedEpoch] 拆除 [client] 主屏流，返回是否成功。 */
+                                                    override fun teardownScreenStream(
+                                                        client: AirPlayClient,
+                                                        expectedEpoch: Long?,
+                                                    ): Boolean = client.teardownScreenStream(expectedEpoch)
 
                                                     override fun runScreenStream(
                                                         client: AirPlayClient,

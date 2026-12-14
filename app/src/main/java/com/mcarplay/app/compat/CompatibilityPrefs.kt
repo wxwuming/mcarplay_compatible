@@ -1,3 +1,4 @@
+/** 读写本机兼容实验偏好，不保存连接凭据。 */
 package com.mcarplay.app.compat
 
 import android.content.Context
@@ -14,6 +15,9 @@ object CompatibilityPrefs {
 
     // 历史持久化键：中性化只改 Kotlin API，不改字符串，老安装的选择继续生效。
     private const val KEY_SCREEN_RETURN = "compat_passat_return_strategy"
+
+    /** 高约束借屏释放实验的布尔设置键。 */
+    private const val KEY_SCREEN_BORROW_RELEASE = "compat_screen_borrow_release"
     private const val KEY_KNOWN_ORA03 = "compat_known_ora03_"
     private const val KEY_CHERY_DISABLE_BLUETOOTH = "compat_chery_disable_bluetooth"
     private const val KEY_TRANSCODE_ON_GEOMETRY_MISMATCH = "compat_transcode_geometry_mismatch"
@@ -112,6 +116,22 @@ object CompatibilityPrefs {
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_AUDIO_BASELINE, enabled)
+            .apply()
+    }
+
+    /** 从 [context] 的本地设置读取借屏实验是否开启，默认返回 false。 */
+    fun screenBorrowRelease(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SCREEN_BORROW_RELEASE, false)
+
+    /** 将 [enabled] 保存到 [context] 的本地借屏偏好，下次连接读取，无返回值。 */
+    fun setScreenBorrowRelease(
+        context: Context,
+        enabled: Boolean,
+    ) {
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SCREEN_BORROW_RELEASE, enabled)
             .apply()
     }
 

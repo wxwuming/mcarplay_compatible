@@ -1,3 +1,4 @@
+/** 手机连接主页及当前会话状态展示。 */
 package com.mcarplay.app
 
 import android.Manifest
@@ -1572,7 +1573,8 @@ class MainActivity : AppCompatActivity() {
         updateConnectionSteps(latest)
         val s =
             when {
-                SessionController.videoSender?.let { it.isRunning && it.framesSentTotal > 0 } == true -> HeroState.CONNECTED
+                SessionController.awaitingScreenReturn ||
+                    SessionController.videoSender?.let { it.isRunning && it.framesSentTotal > 0 } == true -> HeroState.CONNECTED
                 SessionController.isSessionRunning() || SessionController.sessionStarting.get() ->
                     HeroState.CONNECTING
                 else -> HeroState.IDLE

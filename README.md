@@ -12,8 +12,10 @@
 navigation and music to the car and control CarWith from the car's touchscreen. The head unit shows Xiaomi's CarWith interface,
 not the iOS CarPlay launcher.
 
-This is [@wxwuming](https://github.com/wxwuming)'s compatibility fork, focused on Bluetooth reconnection, screen recovery
-and differences between receivers. The app is still called `mcarplay` and the standard package is still `com.mcarplay.app`.
+[wxwuming/mcarplay_compatible](https://github.com/wxwuming/mcarplay_compatible) is a compatibility fork of
+[wangxso/mcarplay](https://github.com/wangxso/mcarplay), independently maintained by [@wxwuming](https://github.com/wxwuming).
+It focuses on Bluetooth reconnection, screen recovery and differences between receivers.
+The app is still called `mcarplay` and the standard package is still `com.mcarplay.app`.
 **This fork publishes its own builds. The in-app updater checks only this repository.**
 
 > Experimental. Configure and test while parked. Meeting the Android version requirement or finding a vehicle profile in
@@ -186,8 +188,11 @@ for subsequent releases.
 
 ## Credits and license
 
-This fork is based on [wangxso/mcarplay](https://github.com/wangxso/mcarplay), which derives from
-[CarDeck](https://github.com/shaonialife/cardeck). Thanks to the upstream authors, contributors and users who provided test
+This fork started at [wangxso/mcarplay commit `a9faadf`](https://github.com/wangxso/mcarplay/commit/a9faadf9c3f0745e0c98c271006878ad3456df0d).
+The upstream project derives from [CarDeck](https://github.com/shaonialife/cardeck).
+[View this fork's changes since that commit](https://github.com/wxwuming/mcarplay_compatible/compare/a9faadf9c3f0745e0c98c271006878ad3456df0d...main).
+
+Thanks to the upstream authors, contributors and users who provided test
 records. The source is distributed under the [MIT license](LICENSE) with the [upstream notice](NOTICE) and
 [third-party notices](THIRD_PARTY_NOTICES.md) preserved.
 

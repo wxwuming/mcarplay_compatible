@@ -11,7 +11,8 @@
 **让支持无线 CarPlay 的车机显示小米 CarWith。** 把 **mcarplay** 安装在手机上，即可尝试将导航和音乐传到车机，
 用车机触屏操作 CarWith。车机显示的是小米车联界面，不是 iOS 桌面。
 
-这是 [@wxwuming](https://github.com/wxwuming) 维护的个人兼容性分支，重点关注蓝牙回连、车机画面恢复和不同接收端的适配。
+[wxwuming/mcarplay_compatible](https://github.com/wxwuming/mcarplay_compatible) 是 [@wxwuming](https://github.com/wxwuming) 基于
+[wangxso/mcarplay](https://github.com/wangxso/mcarplay) 独立维护的兼容性分支，重点关注蓝牙回连、车机画面恢复和不同接收端的适配。
 应用名称仍为 `mcarplay`，标准版包名仍为 `com.mcarplay.app`。**本分支独立发布，应用内更新只从本仓库获取。**
 
 > 项目处于实验阶段。请在停车状态下配置和测试。Android 版本达标、车型出现在设置中，都不代表已经通过实车验证。
@@ -150,7 +151,9 @@ Windows PowerShell 使用 `./gradlew.bat :app:assembleStandardDebug`。输出文
 
 ## 来源与许可
 
-本分支基于 [wangxso/mcarplay](https://github.com/wangxso/mcarplay)，原项目源自 [CarDeck](https://github.com/shaonialife/cardeck)。
+本分支从 [wangxso/mcarplay 的提交 `a9faadf`](https://github.com/wangxso/mcarplay/commit/a9faadf9c3f0745e0c98c271006878ad3456df0d) 开始独立维护，
+原项目源自 [CarDeck](https://github.com/shaonialife/cardeck)。[查看本分支相对该提交的改动](https://github.com/wxwuming/mcarplay_compatible/compare/a9faadf9c3f0745e0c98c271006878ad3456df0d...main)。
+
 感谢上游作者、贡献者和提供测试记录的用户。源码遵循 [MIT 许可证](LICENSE)，保留[上游声明](NOTICE)及[第三方依赖和许可说明](THIRD_PARTY_NOTICES.md)。
 
 本项目未经 MFi 认证，与 Apple、小米及汽车厂商无隶属关系。使用前请阅读[免责声明](DISCLAIMER.md)。

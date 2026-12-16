@@ -4,7 +4,6 @@
 
 **[简体中文](README.zh-CN.md)** · English · [Download APK](https://github.com/wxwuming/mcarplay_compatible/releases) · [Issues](https://github.com/wxwuming/mcarplay_compatible/issues) · [Changelog](CHANGELOG.md)
 
-[![Android CI](https://github.com/wxwuming/mcarplay_compatible/actions/workflows/android-ci.yml/badge.svg)](https://github.com/wxwuming/mcarplay_compatible/actions/workflows/android-ci.yml)
 [![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)](#install-and-connect)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -27,9 +26,8 @@ The app is still called `mcarplay` and the standard package is still `com.mcarpl
 
 - **For regular use:** Open [Releases](https://github.com/wxwuming/mcarplay_compatible/releases) and download
   `mcarplay-<version>.apk` under **Assets**. The same release includes `SHA256SUMS.txt`.
-- **If there is no release yet or you want to test a recent commit:** Open a successful
-  [Android CI](https://github.com/wxwuming/mcarplay_compatible/actions/workflows/android-ci.yml) run, download
-  `mcarplay-debug-<run number>` under **Artifacts** and extract the APK, or [build locally](#build-locally).
+- **If there is no release yet or you want to test a recent commit:** [Build locally](#build-locally).
+  This repository does not automatically build or publish APKs through GitHub Actions.
 
 **Already have mcarplay installed?** Android blocks in-place updates when the package names match but the signing certificates differ.
 Upstream builds, this fork's releases and even separate debug builds may use different keys. If switching requires an uninstall,
@@ -175,7 +173,7 @@ cd mcarplay_compatible
 
 In Windows PowerShell, use `./gradlew.bat :app:assembleStandardDebug`. The output is
 `app/build/outputs/apk/standard/debug/app-standard-debug.apk`. Use `standard` for regular builds and `remote` for development
-and debugging only. To run the same Gradle checks as Android CI:
+and debugging only. Run these Gradle checks locally before submitting a PR:
 
 ```bash
 ./gradlew spotlessCheck :app:testStandardDebugUnitTest \
@@ -183,7 +181,8 @@ and debugging only. To run the same Gradle checks as Android CI:
   :app:testRemoteDebugUnitTest --tests 'com.mcarplay.app.bridge.*' --tests 'com.mcarplay.app.usb.*'
 ```
 
-See [GitHub setup and publishing](docs/GITHUB_SETUP.md) for release signing, tags and publishing. Keep the same signing key
+`main` accepts changes through pull requests only. Direct pushes are blocked.
+See [GitHub setup and publishing](docs/GITHUB_SETUP.md) for signing, tags and manual releases. Keep the same signing key
 for subsequent releases.
 
 ## Credits and license

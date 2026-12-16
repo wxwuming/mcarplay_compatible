@@ -1,3 +1,4 @@
+/** 定义车机 Wi-Fi 连接、核验及绑定结果的跨平台契约。 */
 package com.mcarplay.app.net
 
 import java.util.concurrent.CountDownLatch
@@ -12,9 +13,15 @@ import java.util.concurrent.TimeUnit
 internal interface CarWifiLink<N : Any> {
     /** 应用专属网络的连接结果。 */
     sealed interface JoinResult<out N : Any> {
-        /** 已连接并绑定到本进程；[network] 可用于 NSD/端点判断。 */
+        /**
+         * 已连接并绑定到本进程。
+         * @constructor 保存本次加入的网络与请求归属。
+         * @property network 可用于 NSD/端点判断的网络。
+         * @property lease 仅专属请求返回其成功时的确切绑定，不能通过热点名推断。
+         */
         data class Joined<out N : Any>(
             val network: N,
+            val lease: WifiDiscoveryLease? = null,
         ) : JoinResult<N>
 
         /** 系统未允许（用户拒绝/热点不在范围/超时）。可重试。 */

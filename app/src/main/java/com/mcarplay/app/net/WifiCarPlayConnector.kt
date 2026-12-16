@@ -1,3 +1,4 @@
+/** 管理 Android 专属车机 Wi-Fi 请求、进程绑定及投屏链路的网络查询。 */
 package com.mcarplay.app.net
 
 import android.Manifest
@@ -30,7 +31,7 @@ import java.util.concurrent.atomic.AtomicReference
  *    网络只对本进程可见（不保存、不成为默认网络），但首次加入会弹系统确认框。
  *
  * 关键点：
- *  - 请求不带 `NET_CAPABILITY_INTERNET`，系统不会因「无互联网」拆连接；
+ *  - 请求不要求 `NET_CAPABILITY_INTERNET`，车机可以离线，系统仍可能撤销 Wi-Fi 请求；
  *  - 两条路径都必须 `bindProcessToNetwork` 后再建 socket / 注册 mDNS——mDNS 广播
  *    (`NsdManager.registerService`) 没有 Network 参数，只能跟随进程默认网络；
  *  - SSID 必须精确匹配（热点名可能带空格/中文）：静默路径用 `cmd wifi status` 核对。
@@ -53,9 +54,13 @@ internal class WifiCarPlayConnector(
                 if (!live) log("WiFi: 已丢弃失效的网络绑定（$network），下次连接将重新入网")
                 live
             },
+            unregister = ::unregister,
         )
 
     override val currentNetwork: Network? get() = binding.current()
+
+    /** 捕获发现开始时的 Wi-Fi 请求与绑定。@return 用于检测中途换网的快照。 */
+    internal fun discoveryLease(): WifiDiscoveryLease = binding.discoveryLease()
 
     /** 已核验 SSID 对应的 Network 句柄；只接受绑定网络或系统 active Wi-Fi。 */
     override fun currentWifiNetwork(): Network? {
@@ -353,6 +358,7 @@ internal class WifiCarPlayConnector(
             NetworkRequest
                 .Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .setNetworkSpecifier(specifier)
                 .build()
         // 等待节奏按「车机窗口」设计（2026-10-23 奥迪 3315 真机日志定谳）：0x4301 后
@@ -371,14 +377,14 @@ internal class WifiCarPlayConnector(
         // 系统选择框正在等用户时不按首窗撤回：挂起形态没有选择框，重发才有意义；框在屏
         // 时重发只会撤掉用户正在看的框（提示「该应用已取消选择设备的请求」）再弹一次，
         // 2026-10-27 小米实测。此时首窗延长到用户选择或关闭框，最长 timeoutMillis。
-        val firstWindowMs = minOf(timeoutMillis, 5_000L)
+        val firstWindowMs = minOf(timeoutMillis, FIRST_WINDOW_MS)
         val secondWindowMs = minOf(timeoutMillis - firstWindowMs, 20_000L).coerceAtLeast(0)
         val unavailable = AtomicBoolean(false)
-        var network =
+        var joined =
             requestAndAwait(ssid, request, firstWindowMs, isCancelled, unavailable, userChoicePending, timeoutMillis, awaitLatch)
         // 系统明确拒绝（onUnavailable：用户拒了授权框/热点不在范围）后重发无意义，
         // 只会再拒一次——与挂起（零回调）必须区分开。
-        if (network == null && !isCancelled() && !unavailable.get() && secondWindowMs > 0) {
+        if (joined == null && !isCancelled() && !unavailable.get() && secondWindowMs > 0) {
             release()
             if (!isCancelled()) {
                 // 快速兜底成功 = 已绑定到车机热点（系统自动重连的场景），直接返回；
@@ -391,9 +397,9 @@ internal class WifiCarPlayConnector(
             }
             if (!isCancelled()) {
                 log("WiFi: 首窗 ${firstWindowMs / 1000}s 零回调——specifier 可能挂起，重发网络请求（实测重发 1.6s 可入网）")
-                network = requestAndAwait(ssid, request, secondWindowMs, isCancelled, unavailable, awaitLatch = awaitLatch)
+                joined = requestAndAwait(ssid, request, secondWindowMs, isCancelled, unavailable, awaitLatch = awaitLatch)
             }
-            if (network == null && !isCancelled() && !unavailable.get()) {
+            if (joined == null && !isCancelled() && !unavailable.get()) {
                 release()
                 if (!isCancelled()) {
                     deepFallback?.invoke()?.let { fallback ->
@@ -403,15 +409,26 @@ internal class WifiCarPlayConnector(
                 }
             }
         }
-        if (network == null) {
-            log("WiFi: 等待加入 \"$ssid\" 失败（首窗 ${firstWindowMs / 1000}s + 重发窗 ${secondWindowMs / 1000}s + 两级兜底）")
+        if (joined == null) {
+            log("WiFi: 等待加入 \"$ssid\" 失败（首窗 ${firstWindowMs / 1000}s + 重发窗 ${secondWindowMs / 1000}s）")
             release()
             return JoinResult.Unavailable
         }
-        return JoinResult.Joined(network)
+        return joined
     }
 
-    /** 发起一次 requestNetwork 并等待到窗口结束/成功/取消；调用方负责 release。 */
+    /**
+     * 发起一次专属请求，调用方负责释放。
+     * @param ssid 请求所属的车机热点。
+     * @param request Android 网络请求。
+     * @param timeoutMillis 正常等待窗口，单位毫秒。
+     * @param isCancelled 当前交接是否已取消。
+     * @param unavailable 系统明确拒绝时置为 true。
+     * @param userChoicePending 系统选择框是否仍在等待用户。
+     * @param holdLimitMillis 等待用户时的最长窗口，单位毫秒。
+     * @param awaitLatch 等待回调或轮次取消的端口。
+     * @return 同一请求的有效绑定，失效或超时时返回 null。
+     */
     private fun requestAndAwait(
         ssid: String,
         request: NetworkRequest,
@@ -421,7 +438,7 @@ internal class WifiCarPlayConnector(
         userChoicePending: ((Long) -> Boolean)? = null,
         holdLimitMillis: Long = timeoutMillis,
         awaitLatch: (CountDownLatch, Long) -> Boolean = { latch, ms -> latch.await(ms, TimeUnit.MILLISECONDS) },
-    ): Network? {
+    ): JoinResult.Joined<Network>? {
         val latch = CountDownLatch(1)
         val result = AtomicReference<Network?>(null)
         val newCallback =
@@ -456,9 +473,7 @@ internal class WifiCarPlayConnector(
             }
         // 先撤上一任回调：快速兜底的 bindCurrentWifi 与本请求共用 callback 槽位，
         // 直接覆盖会让旧 callback 滞留在 ConnectivityManager 里直到 disconnect。
-        binding.replaceRequest(newCallback)?.let {
-            runCatching { connectivityManager.unregisterNetworkCallback(it) }
-        }
+        binding.replaceRequest(newCallback, localSsid = ssid)?.let(::unregister)
         val requestedAt = SystemClock.uptimeMillis()
         val accepted =
             try {
@@ -492,7 +507,11 @@ internal class WifiCarPlayConnector(
             }
             if (isCancelled()) return null
         }
-        return result.get()?.takeIf { it == currentNetwork }
+        return synchronized(binding) {
+            val network = result.get() ?: return@synchronized null
+            if (!binding.isCurrent(newCallback) || network != currentNetwork) return@synchronized null
+            JoinResult.Joined(network, discoveryLease())
+        }
     }
 
     /** 构造 specifier；WEP 或参数不合法返回 null（走旧路径）。 */
@@ -691,13 +710,21 @@ internal class WifiCarPlayConnector(
         return true
     }
 
+    /** 注销已退役的网络回调。@param callback 要注销的原回调。@return 无返回值。 */
+    private fun unregister(callback: ConnectivityManager.NetworkCallback) {
+        runCatching { connectivityManager.unregisterNetworkCallback(callback) }
+            .onFailure { log("WiFi: 注销网络回调失败（${it.javaClass.simpleName}）") }
+    }
+
+    /** 释放当前网络及回调。无入参、无返回值。 */
     override fun release() {
-        binding.replaceRequest(null)?.let {
-            runCatching { connectivityManager.unregisterNetworkCallback(it) }
-        }
+        binding.replaceRequest(null)?.let(::unregister)
     }
 
     companion object {
+        /** 首次申请专属网络的窗口，单位毫秒；发现期手动重试仅使用此窗，不二次重发。 */
+        internal const val FIRST_WINDOW_MS = 5_000L
+
         /** 仍在的绑定 Wi-Fi 优先；否则使用 active Wi-Fi，绝不从多个 Wi-Fi 回调里任取第一个。 */
         internal fun <T> chooseWifiNetworkTarget(
             bound: T?,

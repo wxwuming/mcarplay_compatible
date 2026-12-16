@@ -373,9 +373,13 @@ A missing END may mean an active session, abrupt termination or truncated record
 No exit records does not prove no previous exit. Do not attribute an old low-memory
 record to a later reset without matching timestamps and receiver-side evidence.
 Local car Wi-Fi without Internet validation is not by itself a connection failure.
-At the first transmitted video frame, `NETWORK: default-route transport=… validated=… preference=… matches=…`
-samples Android's default Internet route independently of the projection binding.
-It contains no SSID, BSSID, IP or device ID. `matches=unknown` means the default
+`NETWORK: default-route transport=… validated=… preference=… matches=…` samples Android's
+default Internet route independently of the projection binding. `stage=discovery` marks the
+start of wireless discovery (including a restart), and `stage=discovery-lost` marks the first
+interruption detected before pairing. The first transmitted frame has a separate sample.
+An invitation arriving after `WIFI_LOST` does not prove that the private network returned.
+Check for a fresh binding and restarted discovery, not just the network at report export.
+The default-route line contains no SSID, BSSID, IP or device ID. `matches=unknown` means the default
 route cannot be confidently identified (for example redacted Wi-Fi identity or a VPN).
 Validation may change after this snapshot; the connected homepage refreshes advisory notices
 while visible. In phone mode, `NETWORK: phone-private-join-failed systemOnCar=true`

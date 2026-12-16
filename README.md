@@ -78,7 +78,8 @@ versions signed by the same key. See [update behavior and limitations](docs/UPDA
 | Symptom | What to try first |
 | --- | --- |
 | Bluetooth is paired, but CarPlay just spins | Keep the pairing. Start connecting in mcarplay, then select your phone in the car's CarPlay device list. If the phone is waiting for the head unit to connect back, leave it running for about 60 seconds instead of stopping or pairing again. |
-| The car hotspot has no Internet access | Projection works offline. If joining fails while Android is already on that hotspot, check Wi-Fi settings and, if needed, forget the hotspot and reconnect. |
+| The car hotspot has no Internet access | Projection works offline. Enable Wi-Fi and mobile data on the phone and leave **Prefer car network** off. If Android keeps joining the hotspot automatically, disable auto-connect for that hotspot only. |
+| Wi-Fi disconnects during discovery after joining | While parked, keep the app in the foreground. If prompted, tap **Retry** to request the projection-only network once. Export a diagnostic report if it disconnects again. |
 | The receiver requires the phone's real Bluetooth address | Enter the address from Android settings under **Before you connect → Phone Bluetooth address**, or authorize Shizuku to read it. Do not post it in a public issue. |
 | The dashboard freezes with music playing, or CarPlay hangs after leaving the car's camera view | Stop the session on the phone. While parked, try only the screen-loan option below. Note when you exit the camera, whether CarPlay returns automatically or by tapping its icon, whether video and touch recover, and whether you can reach the car's home screen. |
 

@@ -4,7 +4,6 @@
 
 **简体中文** · [English](README.md) · [下载 APK](https://github.com/wxwuming/mcarplay_compatible/releases) · [问题反馈](https://github.com/wxwuming/mcarplay_compatible/issues) · [更新日志](CHANGELOG.md)
 
-[![Android CI](https://github.com/wxwuming/mcarplay_compatible/actions/workflows/android-ci.yml/badge.svg)](https://github.com/wxwuming/mcarplay_compatible/actions/workflows/android-ci.yml)
 [![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)](#安装和连接)
 [![MIT 许可证](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -22,7 +21,7 @@
 ### 获取安装包
 
 - **日常试用**：打开[本仓库 Releases](https://github.com/wxwuming/mcarplay_compatible/releases)，在目标版本的 **Assets** 中下载 `mcarplay-<版本>.apk`。同页提供 `SHA256SUMS.txt`。
-- **还没有发行包，或想测试新提交**：打开 [Android CI](https://github.com/wxwuming/mcarplay_compatible/actions/workflows/android-ci.yml)，在成功运行的 **Artifacts** 中下载并解压 `mcarplay-debug-<运行编号>`，或[自行构建](#本地构建)。
+- **还没有发行包，或想测试新提交**：请[在本地构建](#本地构建)。本仓库不通过 GitHub Actions 自动构建或发布 APK。
 
 **已安装其他来源的 mcarplay？** Android 不允许同包名、不同签名的 APK 直接覆盖安装。上游版、本分支发行版和不同批次的调试包可能使用不同签名。
 如需切换，请先记录设置并保存需要的诊断报告，卸载会清除应用本地数据。
@@ -139,7 +138,7 @@ cd mcarplay_compatible
 ```
 
 Windows PowerShell 使用 `./gradlew.bat :app:assembleStandardDebug`。输出文件为 `app/build/outputs/apk/standard/debug/app-standard-debug.apk`。
-`standard` 是常规版本，`remote` 仅用于开发调试。运行与 Android CI 一致的 Gradle 检查：
+`standard` 是常规版本，`remote` 仅用于开发调试。提交 PR 前在本地运行 Gradle 检查：
 
 ```bash
 ./gradlew spotlessCheck :app:testStandardDebugUnitTest \
@@ -147,7 +146,7 @@ Windows PowerShell 使用 `./gradlew.bat :app:assembleStandardDebug`。输出文
   :app:testRemoteDebugUnitTest --tests 'com.mcarplay.app.bridge.*' --tests 'com.mcarplay.app.usb.*'
 ```
 
-正式签名、标签和发布流程见 [GitHub 构建与发布指南](docs/GITHUB_SETUP.md)。发布后续版本时需沿用同一签名密钥。
+`main` 只接受 PR 合并，不允许直接推送。正式签名、标签和手动发布流程见 [GitHub 构建与发布指南](docs/GITHUB_SETUP.md)。发布后续版本时需沿用同一签名密钥。
 
 ## 来源与许可
 

@@ -23,15 +23,15 @@ asks, and confirm in the system installer. Cancelling does not remove the instal
 - Stable-only uses `/releases/latest`; previews use the most recent 20 releases,
   ordered numerically by `vX.Y.Z[-test.N]`. A stable version sorts after its previews.
   Drafts, malformed tags and releases without a unique standard APK and SHA-256 are skipped.
-- Tagged GitHub builds record `GITHUB_REF_NAME` as `BuildConfig.RELEASE_TAG`.
-  Local reproduction: `./gradlew -Pmcarplay.releaseTag=v0.1.2-test.1 :app:assembleStandardDebug`.
+- For a [manual release](GITHUB_SETUP.md), pass `-Pmcarplay.releaseTag=<tag>` when building locally
+  to record the exact tag in `BuildConfig.RELEASE_TAG`.
   This property must match `appVersionName`; it does not change signing or Android's versionCode.
 - An older/local build with no known release tag can update to a higher base version;
   it cannot automatically order previews within its own base. Open the release page
   for manual installation. Equal Android versionCodes between preview iterations
   are allowed after tag comparison; lower versionCodes are rejected.
 - Numbered development builds and the `remote` flavor cannot use standard release
-  APKs as interchangeable updates. The release workflow must keep its existing naming,
+  APKs as interchangeable updates. Manual releases must keep the existing naming,
   base-version encoding and signing key.
 
 唯一更新源是 [wxwuming/mcarplay_compatible 的公开发行页](https://github.com/wxwuming/mcarplay_compatible/releases)。
@@ -40,7 +40,7 @@ asks, and confirm in the system installer. Cancelling does not remove the instal
 包含预发布时读取最近 20 个 Release，按 `vX.Y.Z[-test.N]` 的数字顺序排序，同基础版本正式版在预发布之后。
 草稿、异常标签、缺少唯一标准 APK 或校验值的发行项会跳过。
 
-GitHub 标签构建自动将标签记录到 `BuildConfig.RELEASE_TAG`；本地可用上述 Gradle 参数复现，
+[手动发布](GITHUB_SETUP.md)时在本地构建命令中传入 `-Pmcarplay.releaseTag=<标签>`，将实际发行标签记录到 `BuildConfig.RELEASE_TAG`。
 参数必须匹配基础版本，不能改变签名或 Android versionCode。
 缺少发行标签的旧版/本地包只自动判断更高基础版本，同基础版本请打开发行页手动更新。
 标签先后明确时允许预发布迭代使用相同 versionCode，禁止降级。

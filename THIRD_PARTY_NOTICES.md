@@ -7,6 +7,11 @@ when redistributing the source.
 
 ## Upstream source
 
+[mcarplay_compatible](https://github.com/wxwuming/mcarplay_compatible) is an independently maintained fork of
+[wangxso/mcarplay](https://github.com/wangxso/mcarplay), starting from
+[commit `a9faadf`](https://github.com/wangxso/mcarplay/commit/a9faadf9c3f0745e0c98c271006878ad3456df0d).
+The upstream [MIT license](LICENSE) and original [notice](NOTICE) are preserved.
+
 mcarplay derives from [CarDeck](https://github.com/shaonialife/cardeck), under MIT.
 The original `Copyright (c) 2026 lizhihua` notice is retained unchanged.
 See [CarDeck-MIT.txt](docs/licenses/CarDeck-MIT.txt).

@@ -1,3 +1,16 @@
+mcarplay_compatible
+https://github.com/wxwuming/mcarplay_compatible
+
+This compatibility fork is maintained independently by wxwuming. It is
+based on mcarplay by wangxso and contributors:
+https://github.com/wangxso/mcarplay
+Base commit: a9faadf9c3f0745e0c98c271006878ad3456df0d
+
+Changes in this fork include Bluetooth reconnection, screen recovery
+and in-app updates from this fork's GitHub Releases.
+
+Original mcarplay notice follows:
+
 mcarplay
 
 This project builds upon CarDeck:

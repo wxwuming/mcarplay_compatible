@@ -1,3 +1,4 @@
+/** 展示安装包内置的版本说明，并为更新页提供相同的文本渲染。 */
 package com.mcarplay.app.ui
 
 import android.app.Activity
@@ -12,6 +13,7 @@ import com.mcarplay.app.update.WhatsNew
 
 /** 更新后首次打开时的「更新内容」弹窗（按当前界面语言展示 CHANGELOG 对应一半）。 */
 object WhatsNewDialog {
+    /** 在 [activity] 中显示 [pending] 的版本说明，返回可由宿主管理的弹窗。 */
     fun show(
         activity: Activity,
         pending: WhatsNew.Pending,
@@ -33,8 +35,8 @@ object WhatsNewDialog {
         )
     }
 
-    /** 摘要一段 + 条目列表；`**粗体**` 保留为粗体，代码标记去掉。 */
-    fun render(notes: ReleaseNotes.Localized): CharSequence {
+    /** 将 [notes] 的摘要和条目渲染成保留粗体、去除代码标记的正文并返回。 */
+    internal fun render(notes: ReleaseNotes.Localized): CharSequence {
         val out = SpannableStringBuilder()
         notes.summary?.let { appendInline(out, it) }
         notes.items.forEach { item ->
@@ -46,6 +48,7 @@ object WhatsNewDialog {
         return out.trimEnd()
     }
 
+    /** 将 [text] 及其粗体区间追加到 [out]，无返回值。 */
     private fun appendInline(
         out: SpannableStringBuilder,
         text: String,

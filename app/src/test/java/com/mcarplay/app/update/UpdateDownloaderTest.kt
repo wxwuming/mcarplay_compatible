@@ -1,3 +1,4 @@
+/** 更新下载的离线测试，覆盖文件完整性、取消和错误清理。 */
 package com.mcarplay.app.update
 
 import org.junit.Assert.assertArrayEquals
@@ -13,12 +14,18 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 
+/** 大于单次读缓冲的模拟 APK 长度，单位为字节。 */
+private const val MULTI_CHUNK_BYTES = 70_000
+
+/** 无参创建的更新下载器测试。 */
 class UpdateDownloaderTest {
+    /** 每个测试独立的缓存目录。 */
     @get:Rule val temporary = TemporaryFolder()
 
+    /** 验证下载内容、摘要、进度和响应关闭；无入参和返回值。 */
     @Test
     fun successfulDownloadChecksBytesHashProgressAndClosesResponse() {
-        val bytes = ByteArray(70_000) { it.toByte() }
+        val bytes = ByteArray(MULTI_CHUNK_BYTES) { it.toByte() }
         val release = testRelease(bytes)
         val transport = MemoryTransport(mapOf(release.apk.url to bytes))
         val progress = mutableListOf<Pair<Long, Long>>()
@@ -36,6 +43,7 @@ class UpdateDownloaderTest {
         UpdateDownloader.verifyHash(artifact.file, artifact.sha256, UpdateJob())
     }
 
+    /** 验证缺失摘要时先读取校验文件；无入参和返回值。 */
     @Test
     fun checksumFallbackIsReadBeforeApk() {
         val bytes = "apk bytes".toByteArray()
@@ -54,6 +62,7 @@ class UpdateDownloaderTest {
         assertEquals(2, transport.closed)
     }
 
+    /** 验证摘要错误时仅删除本次临时文件；无入参和返回值。 */
     @Test
     fun hashMismatchRemovesPartialAndPreservesPreviousVerifiedFile() {
         val release = testRelease().let { it.copy(apk = it.apk.copy(sha256 = "0".repeat(64))) }
@@ -67,6 +76,7 @@ class UpdateDownloaderTest {
         assertEquals(1, transport.closed)
     }
 
+    /** 验证响应过长或截断时不保留半成品；无入参和返回值。 */
     @Test
     fun truncatedAndOverlongDownloadsLeaveNoPartialFiles() {
         val release = testRelease()
@@ -83,9 +93,10 @@ class UpdateDownloaderTest {
         }
     }
 
+    /** 验证下载中取消会释放资源；无入参和返回值。 */
     @Test
     fun cancellationDuringDownloadClosesStreamAndDeletesPartial() {
-        val bytes = ByteArray(70_000)
+        val bytes = ByteArray(MULTI_CHUNK_BYTES)
         val release = testRelease(bytes)
         val transport = MemoryTransport(mapOf(release.apk.url to bytes))
         val job = UpdateJob()
@@ -101,6 +112,7 @@ class UpdateDownloaderTest {
         assertEquals(1, transport.closed)
     }
 
+    /** 验证读失败会关闭响应并删除临时文件；无入参和返回值。 */
     @Test
     fun ioFailureClosesStreamAndDeletesPartial() {
         val release = testRelease()
@@ -109,6 +121,7 @@ class UpdateDownloaderTest {
             UpdateTransport { _, _ ->
                 UpdateResponse(
                     object : InputStream() {
+                        /** 模拟断开，读取无入参且抛出异常而不返回字节。 */
                         override fun read(): Int = throw IOException("Disconnected")
                     },
                 ) { closed = true }
@@ -123,6 +136,7 @@ class UpdateDownloaderTest {
         )
     }
 
+    /** 验证非法元数据在建立连接前被拒绝；无入参和返回值。 */
     @Test
     fun invalidMetadataIsRejectedBeforeOpeningApk() {
         val release = testRelease()
@@ -138,6 +152,7 @@ class UpdateDownloaderTest {
         }
     }
 
+    /** 验证安装前能发现下载文件已被修改；无入参和返回值。 */
     @Test
     fun modifiedVerifiedFileFailsRecheck() {
         val file = temporary.newFile().apply { writeText("original") }
@@ -146,6 +161,7 @@ class UpdateDownloaderTest {
         expectUpdateError("CHECKSUM_MISMATCH") { UpdateDownloader.verifyHash(file, hash, UpdateJob()) }
     }
 
+    /** 验证文本读取超限或取消时释放响应；无入参和返回值。 */
     @Test
     fun boundedTextClosesResponseOnOverflowAndCancellation() {
         val transport = MemoryTransport(mapOf("fixture" to "hello".toByteArray()))
@@ -163,6 +179,7 @@ class UpdateDownloaderTest {
         assertTrue(closed)
     }
 
+    /** 验证预先取消的任务不访问网络或磁盘；无入参和返回值。 */
     @Test
     fun alreadyCancelledDownloadDoesNotCreateDirectoryOrOpenTransport() {
         val transport = MemoryTransport(emptyMap())

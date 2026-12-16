@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 应用更新、通用信息和诊断入口的简体中文文案。 -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh-rCN">
     <string name="update_title">检查更新</string>
     <string name="update_safety">请停车并断开车机后操作。仅从本仓库 GitHub Releases 下载；安装前检查哈希、包名、版本和签名，仍需系统确认。不会自动卸载或清数据。</string>

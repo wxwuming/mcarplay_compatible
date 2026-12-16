@@ -1,3 +1,4 @@
+/** 将更新错误转换为当前界面语言的提示。 */
 package com.mcarplay.app.update
 
 import android.content.Context
@@ -5,6 +6,7 @@ import com.mcarplay.app.R
 
 /** 更新失败的界面文案（随界面语言，按错误码）；未知错误码退回异常自带的说明。 */
 object UpdateErrorText {
+    /** 使用 [context] 的语言资源为 [error] 返回提示；无对应资源时返回异常说明。 */
     fun message(
         context: Context,
         error: UpdateException,

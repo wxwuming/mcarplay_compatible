@@ -1,3 +1,4 @@
+/** 绑定单轮 AirPlay 事件通道、输入端口和主屏命令分发诊断。 */
 package com.mcarplay.app.session
 
 import com.mcarplay.app.airplay.AirPlayClient
@@ -28,6 +29,32 @@ internal class AttemptEventWiring(
         client.connectEventChannel(sessionKey, setup, onCommand)
     },
 ) {
+    /**
+     * 注册本轮唯一的命令路由，主屏事件只记录顺序、是否分发及资源归属。
+     * @param scope 本轮生命周期。
+     * @param setup 协商出的事件端口、显示和输入能力。
+     * @param client 当前控制连接。
+     * @param sessionKey 事件通道所需的会话密钥。
+     * @param isStaleClient 检查客户端是否已更替。
+     * @param counters 已处理事件的计数器。
+     * @param nowUptimeMillis 读取单调毫秒时间。
+     * @param useDashboard 是否使用自绘显示。
+     * @param currentDashboard 获取当前自绘输入目标。
+     * @param currentCarLife 获取当前 CarLife 输入目标。
+     * @param currentVideoSender 获取当前视频发送端。
+     * @param audioEnabled 是否允许播放音频。
+     * @param audioStreamRunning 本轮音频是否实际启动。
+     * @param resolveScreenReturnRebuild 根据回屏策略判断能否重建。
+     * @param appendLog 写入本地诊断日志。
+     * @param routeCarMediaKey 转发媒体键。
+     * @param routeCarNavigationKey 转发导航键。
+     * @param enqueueModesAssert 排队声明资源归属。
+     * @param runBackground 提交后台任务。
+     * @param retryAudioAfterClaimReturned 归还音频后重试建流。
+     * @param onTouchSent 通知触摸已送达输入目标。
+     * @param onNightModeChanged 通知车机日夜模式变化。
+     * @return 已注册的本轮命令路由。
+     */
     fun wire(
         scope: AttemptScope,
         setup: AirPlayClient.SetupInfo,
@@ -137,8 +164,14 @@ internal class AttemptEventWiring(
                 audioStreamRunning = audioStreamRunning,
                 resolveScreenReturnRebuild = resolveScreenReturnRebuild,
             )
+        var screenEventSequence = 0
         connectEventChannel(client, sessionKey, setup) { command ->
-            eventCommandRouter.onCommand(command)
+            val routed = eventCommandRouter.onCommand(command)
+            val type = command["type"] as? String
+            if (type == "changeModes" || type == "requestUI") {
+                val result = if (routed) "已分发 ${client.modes.describe()}" else "已忽略（会话已停止或更替）"
+                appendLog("EVENT: 主屏事件 #${++screenEventSequence} $type $result")
+            }
         }
         return eventCommandRouter
     }

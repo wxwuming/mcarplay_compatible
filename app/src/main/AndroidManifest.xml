@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 标准版与调试变体共享的应用组件、权限和可见性声明。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- 无线 CarPlay 全链路：蓝牙 RFCOMM（iAP2 控制通道）+ WiFi（热点加入 / mDNS） -->

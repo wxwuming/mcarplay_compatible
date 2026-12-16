@@ -1212,7 +1212,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    /** onCreate 的 UI 初始化尾部：开关/按钮/折叠卡。 */
+    /** 在 onCreate 中绑定开关、按钮和折叠卡，无参数和返回值。 */
     private fun setUpUiControls() {
         val preferences = getSharedPreferences("settings", Context.MODE_PRIVATE)
         updateVideoSource()

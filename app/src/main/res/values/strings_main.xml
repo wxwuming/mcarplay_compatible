@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 手机主界面的简体中文文案。 -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh-rCN">
     <string name="main_device_detecting">设备检测中</string>
     <string name="main_shizuku_chip_online">车机服务在线</string>

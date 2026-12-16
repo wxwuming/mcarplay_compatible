@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- English strings for app updates, general information and diagnostics. -->
 <resources>
     <string name="update_title">Check for updates</string>
     <string name="update_safety">Park and disconnect from the head unit first. Updates are downloaded only from this repository\'s GitHub Releases; the hash, package name, version and signature are checked before installing, and the system still asks you to confirm. Nothing is uninstalled or cleared automatically.</string>

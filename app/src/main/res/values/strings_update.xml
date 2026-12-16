@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 应用内更新错误提示的简体中文文案。 -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh-rCN">
     <string name="update_err_local_version">当前版本格式无法识别，请打开发行页</string>
     <string name="update_err_cancelled">更新操作已取消</string>
@@ -14,7 +15,7 @@
     <string name="update_err_signature_mismatch">APK 签名与当前应用不一致，不能覆盖安装。调试包与正式包通常使用不同证书；不会自动卸载或清除数据。</string>
     <string name="update_err_apk_unreadable">无法读取 APK 的包信息或签名</string>
     <string name="update_err_untrusted_url">更新下载地址不属于本仓库，已拒绝</string>
-    <string name="update_err_untrusted_redirect">更新连接跳转到非 GitHub HTTPS 地址，已拒绝</string>
+    <string name="update_err_untrusted_redirect">更新地址不属于本仓库或可信的 GitHub 下载服务，已拒绝</string>
     <string name="update_err_bad_redirect">GitHub 返回了无效的下载跳转</string>
     <string name="update_err_rate_limit">GitHub 请求受限，请稍后重试或打开发行页</string>
     <string name="update_err_redirect_limit">GitHub 下载跳转次数过多，已停止</string>

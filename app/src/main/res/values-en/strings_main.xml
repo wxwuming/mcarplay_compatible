@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- English strings for the main phone screen. -->
 <resources>
     <string name="main_device_detecting">Detecting device</string>
     <string name="main_shizuku_chip_online">Car service online</string>

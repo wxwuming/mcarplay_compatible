@@ -1,3 +1,4 @@
+/** 回放主屏发送端的替换、输出观察和回滚，验证回屏期间的实例隔离。 */
 package com.mcarplay.app.session
 
 import android.app.Application
@@ -9,8 +10,10 @@ import com.mcarplay.app.carlife.CarLifeSessionRegistry
 import com.mcarplay.app.session.StreamPipelineTestSupport.cipher
 import com.mcarplay.app.session.StreamPipelineTestSupport.client
 import com.mcarplay.app.session.StreamPipelineTestSupport.plan
+import com.mcarplay.app.session.StreamPipelineTestSupport.readyPort
 import com.mcarplay.app.session.StreamPipelineTestSupport.sender
 import com.mcarplay.app.session.StreamPipelineTestSupport.setSenderRunning
+import com.mcarplay.app.session.StreamPipelineTestSupport.withDataServer
 import com.mcarplay.app.video.VideoSender
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,13 +21,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetAddress
-import java.net.ServerSocket
 
 /**
  * Phase 2g-2 J 层：`StreamPipeline` 的发送端槽与主屏流重建三态/原子回滚。
  *
- * 端口全部为假实现；只在需要 `openDataPort()` 成功的分支起一个本机回环 [ServerSocket]，
+ * 端口全部为假实现；只在需要 `openDataPort()` 成功的分支起一个本机回环端口，
  * 不触达设备或实车。真实 [VideoSender] 用来观察停止与身份。
  */
 class StreamPipelineScreenTest {
@@ -149,14 +150,11 @@ class StreamPipelineScreenTest {
         assertEquals(listOf("teardown"), port.calls)
     }
 
+    /** 验证回屏重建被再次借屏中断后可在下一次归还时继续，无返回值。 */
     @Test
     fun resumesInterruptedRebuildWhenReceiverReturnsScreenAgain() {
-        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { dataServer ->
-            val port =
-                FakeRecoveryPort().apply {
-                    screenInfo = AirPlayClient.ScreenStreamInfo(7L, dataServer.localPort, cipher())
-                    onTeardown = { phoneOwns = false }
-                }
+        withDataServer { dataServer ->
+            val port = readyPort(dataServer).apply { onTeardown = { phoneOwns = false } }
             prepare(port, rebuildOnResourceReturn = true)
 
             assertEquals(ScreenRecoveryResult.ABORTED, recover())
@@ -215,14 +213,11 @@ class StreamPipelineScreenTest {
         assertEquals(listOf("teardown", "run"), port.calls)
     }
 
+    /** 验证会话激活失败时回滚已经发布的新发送端，无返回值。 */
     @Test
     fun failsAndRollsBackReplacementWhenRecordFails() {
-        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { dataServer ->
-            val port =
-                FakeRecoveryPort().apply {
-                    screenInfo = AirPlayClient.ScreenStreamInfo(7L, dataServer.localPort, cipher())
-                    recordResult = false
-                }
+        withDataServer { dataServer ->
+            val port = readyPort(dataServer).apply { recordResult = false }
             prepare(port)
 
             assertEquals(ScreenRecoveryResult.FAILED, recover())
@@ -234,6 +229,33 @@ class StreamPipelineScreenTest {
         }
     }
 
+    /** 验证未开启借屏实验时的正常重建也要等到持屏且实际写帧才解除暂停，无返回值。 */
+    @Test
+    fun replacementWaitsForAnOwnedWriteAndCanSuspendAgain() {
+        withDataServer { server ->
+            val port = readyPort(server)
+            prepare(port)
+            hooks.onScreenOutputSuspended(true)
+            assertEquals(ScreenRecoveryResult.RESTORED, recover())
+            val replacement = checkNotNull(pipeline.sender)
+            try {
+                assertEquals(listOf(true), hooks.suspended)
+                port.phoneOwns = false
+                invokeVideoCallback(replacement, "onVideoFrameSent", StreamPipelineTestSupport.idr.size)
+                assertEquals(listOf(true), hooks.suspended)
+                port.phoneOwns = true
+                invokeVideoCallback(replacement, "onVideoFrameSent", StreamPipelineTestSupport.idr.size)
+                invokeVideoCallback(replacement, "onVideoFrameSent", StreamPipelineTestSupport.slice.size)
+                assertEquals(listOf(true, false), hooks.suspended)
+                invokeVideoBooleanCallback(replacement, "onScreenOutputSuspended", true)
+                assertEquals(listOf(true, false, true), hooks.suspended)
+            } finally {
+                replacement.stop()
+            }
+        }
+    }
+
+    /** 验证只记录当前发送端写出的帧，旧发送端结束仍走独立清理回调，无返回值。 */
     @Test
     fun activeScreenSenderForwardsVideoActivityAndEndToClientMonitor() {
         AirPlayRecordLifecycleTest.Peer().use { peer ->
@@ -278,7 +300,7 @@ class StreamPipelineScreenTest {
                 assertEquals(AirPlayLivenessMonitor.State.CONFIRMED_DISCONNECTED, endedSnap.overallState)
                 assertEquals(AirPlayLivenessMonitor.Channel.MEDIA_STREAM, endedSnap.dominantChannel)
                 assertEquals("video_ended", endedSnap.confirmedDisconnectReason)
-                assertEquals(listOf(512, 1024), hooks.frames)
+                assertEquals(listOf(1024), hooks.frames)
                 assertEquals(listOf(stale, active), hooks.ended)
             } finally {
                 liveClient.close()
@@ -286,6 +308,7 @@ class StreamPipelineScreenTest {
         }
     }
 
+    /** 验证旧发送端的暂停不影响当前连接，放行但未写出的帧不能解除暂停，无返回值。 */
     @Test
     fun activeScreenSenderForwardsScreenPauseAndResumeToClientMonitor() {
         AirPlayRecordLifecycleTest.Peer().use { peer ->
@@ -322,6 +345,7 @@ class StreamPipelineScreenTest {
 
                 // Stale sender pause must not suspend active client monitor
                 invokeVideoBooleanCallback(stale, "onScreenOutputSuspended", true)
+                assertTrue(hooks.suspended.isEmpty())
                 assertEquals(
                     AirPlayLivenessMonitor.State.HEALTHY,
                     liveClient.livenessSnapshot().channels[AirPlayLivenessMonitor.Channel.MEDIA_STREAM]?.state,
@@ -335,10 +359,16 @@ class StreamPipelineScreenTest {
                 assertEquals(AirPlayLivenessMonitor.State.IDLE, pausedSnap.channels[AirPlayLivenessMonitor.Channel.MEDIA_STREAM]?.state)
 
                 invokeVideoBooleanCallback(active, "onScreenOutputSuspended", false)
+                assertEquals(listOf(true), hooks.suspended)
+                assertEquals(
+                    AirPlayLivenessMonitor.State.IDLE,
+                    liveClient.livenessSnapshot().channels[AirPlayLivenessMonitor.Channel.MEDIA_STREAM]?.state,
+                )
+                invokeVideoCallback(active, "onVideoFrameSent", StreamPipelineTestSupport.idr.size)
                 val resumedMedia = liveClient.livenessSnapshot().channels[AirPlayLivenessMonitor.Channel.MEDIA_STREAM]
                 assertEquals(AirPlayLivenessMonitor.State.HEALTHY, resumedMedia?.state)
                 assertEquals(0L, resumedMedia?.silentMs)
-                assertEquals(listOf(true, true, false), hooks.suspended)
+                assertEquals(listOf(true, false), hooks.suspended)
             } finally {
                 liveClient.close()
             }
@@ -373,7 +403,14 @@ class StreamPipelineScreenTest {
 
     private fun unreachableStream(): AirPlayClient.ScreenStreamInfo = AirPlayClient.ScreenStreamInfo(7L, 9, cipher())
 
-    /** 安装恢复闭包并预先发布一个输出；返回原发送端以便断言未被误停/误换。 */
+    /**
+     * 安装恢复闭包并预先发布输出。
+     * @param port 模拟主屏归属和协商的端口。
+     * @param originalRunning 旧发送端是否已启动。
+     * @param carLife 获取当前绑定的 CarLife 源。
+     * @param rebuildOnResourceReturn 是否使用资源归还时自动重建的策略。
+     * @return 用于检查停止与替换的原发送端。
+     */
     private fun prepare(
         port: FakeRecoveryPort,
         originalRunning: Boolean = false,
@@ -385,7 +422,8 @@ class StreamPipelineScreenTest {
         pipeline.claim(CarLifeSessionRegistry.Owner.FORMAL, session)
         pipeline.sender = original
         pipeline.publishOutput("a", original)
-        pipeline.installRecovery(plan(hooks), client, carLife, null, "display", "a", port, rebuildOnResourceReturn)
+        val screenPlan = plan(hooks, phoneOwnsScreen = { port.phoneOwns })
+        pipeline.installRecovery(screenPlan, client, carLife, null, "display", "a", port, rebuildOnResourceReturn)
         return original
     }
 

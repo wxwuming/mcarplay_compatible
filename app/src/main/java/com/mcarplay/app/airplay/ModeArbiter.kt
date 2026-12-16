@@ -223,6 +223,7 @@ internal class ModeArbiter {
         initial: Boolean,
     ): String {
         val requests = container?.get("resources") as? List<*> ?: return "无资源请求，保持 ${describe()}"
+        var screenTransfer: Int? = null
         for (entry in requests) {
             val request = entry as? Map<*, *> ?: continue
             val rawId = request["resourceID"] as? Number ?: continue
@@ -269,6 +270,7 @@ internal class ModeArbiter {
                 }
             }
             if (resourceId == SCREEN) {
+                if (!initial) screenTransfer = type
                 val relinquishing = !initial && previousOwner == Entity.CONTROLLER && resource.owner == Entity.ACCESSORY
                 if (relinquishing) screenRelinquished = true
                 screenBorrowTicket =
@@ -282,7 +284,7 @@ internal class ModeArbiter {
                     }
             }
         }
-        return describe()
+        return describe() + (screenTransfer?.let { " 主屏 transferType=$it" } ?: "")
     }
 
     companion object {

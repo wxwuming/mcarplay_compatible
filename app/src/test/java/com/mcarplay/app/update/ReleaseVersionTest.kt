@@ -1,3 +1,4 @@
+/** 验证 GitHub 发行版本与本地 Android 版本的比较规则。 */
 package com.mcarplay.app.update
 
 import org.junit.Assert.assertEquals
@@ -5,7 +6,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** 无参创建的发行版本测试。 */
 class ReleaseVersionTest {
+    /** 验证标签还原及 Android 版本编码；无入参和返回值。 */
     @Test
     fun tagsRoundTripAndMatchGradleVersionCode() {
         val version = requireNotNull(ReleaseVersion.parse("v0.1.1-test.2"))
@@ -15,6 +18,7 @@ class ReleaseVersionTest {
         assertEquals(version, ReleaseVersion.parse("0.1.1-test.2"))
     }
 
+    /** 验证同一基础版本中预发布按数字排序且早于正式版；无入参和返回值。 */
     @Test
     fun semanticOrderUsesNumericPreviewAndStableLast() {
         val tags = listOf("v0.1.1-test.2", "v0.1.1-test.10", "v0.1.1", "v0.1.2-test.1", "v0.2.0", "v1.0.0")
@@ -23,6 +27,7 @@ class ReleaseVersionTest {
         assertTrue(versions.zipWithNext().all { (left, right) -> left < right })
     }
 
+    /** 验证非法或无法编码的版本不参与更新；无入参和返回值。 */
     @Test
     fun malformedAndUnrepresentableVersionsAreRejected() {
         listOf(
@@ -45,22 +50,24 @@ class ReleaseVersionTest {
         ).forEach { assertNull(it, ReleaseVersion.parse(it)) }
     }
 
+    /** 验证已知标签时可判定预发布升级和转正式版；无入参和返回值。 */
     @Test
     fun knownTagsAllowSameBasePreviewUpgradeAndStablePromotion() {
         val base = requireNotNull(ReleaseVersion.parse("0.1.1"))
-        assertEquals(UpdateRelation.NEWER, compareRelease(base.copy(test = 3), base, "v0.1.1-test.2"))
-        assertEquals(UpdateRelation.NEWER, compareRelease(base, base, "v0.1.1-test.2"))
-        assertEquals(UpdateRelation.SAME, compareRelease(base, base, "v0.1.1"))
-        assertEquals(UpdateRelation.OLDER, compareRelease(base.copy(test = 3), base, "v0.1.1"))
+        assertEquals(UpdateRelation.Newer, compareRelease(base.copy(test = 3), base, "v0.1.1-test.2"))
+        assertEquals(UpdateRelation.Newer, compareRelease(base, base, "v0.1.1-test.2"))
+        assertEquals(UpdateRelation.Same, compareRelease(base, base, "v0.1.1"))
+        assertEquals(UpdateRelation.Older, compareRelease(base.copy(test = 3), base, "v0.1.1"))
     }
 
+    /** 验证未知发行标签时不猜测同版本预发布顺序；无入参和返回值。 */
     @Test
     fun unknownLocalTagNeverGuessesPreviewOrder() {
         val base = requireNotNull(ReleaseVersion.parse("0.1.1"))
         listOf("", "invalid", "v0.1.0-test.1").forEach { tag ->
-            assertEquals(UpdateRelation.UNKNOWN_SAME_BASE, compareRelease(base.copy(test = 3), base, tag))
+            assertEquals(UpdateRelation.UnknownSameBase, compareRelease(base.copy(test = 3), base, tag))
         }
-        assertEquals(UpdateRelation.NEWER, compareRelease(base.copy(patch = 2, test = 1), base, ""))
-        assertEquals(UpdateRelation.OLDER, compareRelease(base.copy(patch = 0), base, ""))
+        assertEquals(UpdateRelation.Newer, compareRelease(base.copy(patch = 2, test = 1), base, ""))
+        assertEquals(UpdateRelation.Older, compareRelease(base.copy(patch = 0), base, ""))
     }
 }

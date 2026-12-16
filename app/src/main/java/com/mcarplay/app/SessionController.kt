@@ -64,6 +64,7 @@ import com.mcarplay.app.compat.ReceiverDetectionRuntime
 import com.mcarplay.app.compat.ReceiverObservation
 import com.mcarplay.app.compat.ScreenReturnPolicy
 import com.mcarplay.app.compat.ScreenReturnStrategy
+import com.mcarplay.app.compat.VehiclePreset
 import com.mcarplay.app.compat.VehiclePresetRuntime
 import com.mcarplay.app.diagnostics.AutoConnectTraceResult
 import com.mcarplay.app.diagnostics.AutoConnectTraceStage
@@ -3813,11 +3814,17 @@ object SessionController {
      * 其他车型选择或自动判定一律 OFF。`client.receiverCompatibility()` 只作为中性 Policy 载体，
      * 不用它的 family/rules/邀请重连判资格；资格与惰性读取都在
      * [ReceiverCompatibility.withScreenReturnPreference] 内完成。
+     * @param client 本轮控制连接。
+     * @param preset 判定时的车型选项，安装借屏实验时与诊断共用快照。
+     * @return 叠加用户回屏偏好后的本轮策略。
      */
-    private fun currentScreenReturnPolicy(client: AirPlayClient): ReceiverCompatibility.Policy =
+    private fun currentScreenReturnPolicy(
+        client: AirPlayClient,
+        preset: VehiclePreset = VehiclePresetRuntime.current,
+    ): ReceiverCompatibility.Policy =
         ReceiverCompatibility.withScreenReturnPreference(
             client.receiverCompatibility(),
-            VehiclePresetRuntime.current,
+            preset,
         ) { appContext?.let(CompatibilityPrefs::screenReturnStrategy) ?: ScreenReturnStrategy.OFF }
 
     private fun enqueueModesAssert(
@@ -4952,6 +4959,17 @@ object SessionController {
                                         videoSender = sender
                                     }
 
+                                    /**
+                                     * 为当前连接安装回屏策略，记录开关与生效条件，不记录车机标识。
+                                     * @param plan 供重建复用的发送计划。
+                                     * @param client 本轮控制连接。
+                                     * @param carLife 本轮 CarLife 源的读取函数。
+                                     * @param sessionKey 主屏流协商所需的密钥。
+                                     * @param displayUuid 本轮显示目标。
+                                     * @param rebuildOnResourceReturn 是否启用已有的资源归还重建策略。
+                                     * @param useDashboard 当前是否使用自绘显示。
+                                     * @return 无，恢复操作交给控制队列执行。
+                                     */
                                     override fun installScreenRecovery(
                                         plan: ScreenSenderPlan,
                                         client: AirPlayClient,
@@ -4961,6 +4979,15 @@ object SessionController {
                                         rebuildOnResourceReturn: Boolean,
                                         useDashboard: Boolean,
                                     ) {
+                                        val preset = VehiclePresetRuntime.current
+                                        val policy = currentScreenReturnPolicy(client, preset)
+                                        val enabled = CompatibilityPrefs.screenBorrowRelease(context)
+                                        val releaseOnBorrow =
+                                            useDashboard && ReceiverCompatibility.allowScreenBorrowRelease(policy, preset, enabled)
+                                        appendLog(
+                                            "COMPAT: 借屏释放实验 enabled=$enabled dashboard=$useDashboard preset=$preset " +
+                                                "screenReturn=${policy.screenReturn.key} active=$releaseOnBorrow",
+                                        )
                                         streamPipeline.installRecovery(
                                             plan = plan,
                                             client = client,
@@ -4969,12 +4996,7 @@ object SessionController {
                                             displayUuid = displayUuid,
                                             diagnosticAttempt = diagnosticAttempt,
                                             rebuildOnResourceReturn = rebuildOnResourceReturn,
-                                            releaseOnBorrow =
-                                                ReceiverCompatibility.allowScreenBorrowRelease(
-                                                    currentScreenReturnPolicy(client),
-                                                    VehiclePresetRuntime.current,
-                                                    CompatibilityPrefs.screenBorrowRelease(context),
-                                                ),
+                                            releaseOnBorrow = releaseOnBorrow,
                                             dashboard =
                                                 if (useDashboard) {
                                                     object : DashboardScreenRecovery {

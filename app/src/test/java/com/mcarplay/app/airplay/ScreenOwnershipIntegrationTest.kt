@@ -2,6 +2,7 @@
 package com.mcarplay.app.airplay
 
 import com.mcarplay.app.compat.ReceiverCompatibility
+import com.mcarplay.app.compat.ScreenReturnPolicy
 import com.mcarplay.app.compat.ScreenReturnStrategy
 import com.mcarplay.app.compat.VehiclePreset
 import com.mcarplay.app.iap2.ReceiverProfile
@@ -15,7 +16,12 @@ import org.junit.Test
  * 只把会话生命周期/队列/时钟换成可控假实现。覆盖附录 B-17（让出/拿回/恢复）与 B-11（推流邀请重连）。
  */
 class ScreenOwnershipIntegrationTest {
-    private class Harness {
+    /** 用 [receiver] 注入本轮真实策略，创建可手动推进的控制队列。 */
+    private class Harness(
+        /** 本轮的接收端策略；测试只覆盖指定的回屏和邀请选项。 */
+        private val receiver: ReceiverCompatibility.Policy =
+            ReceiverCompatibility.resolve(ReceiverProfile.Signals(), preset = VehiclePreset.GENERIC),
+    ) {
         val modes = ModeArbiter()
         val logs = mutableListOf<String>()
         val assertCalls = mutableListOf<Pair<Boolean, Long>>()
@@ -35,7 +41,7 @@ class ScreenOwnershipIntegrationTest {
         var recoveryCalls = 0
         var reprimeCount = 0
         var localFrameCalls = 0
-        var screenReturn = ScreenReturnStrategy.OFF
+        var screenReturn = receiver.screenReturn
         var reconnectEnabled = false
         val reconnects = mutableListOf<Any>()
         var disconnectCount = 0
@@ -119,10 +125,13 @@ class ScreenOwnershipIntegrationTest {
                             reconnects += client
                         }
 
+                        /** 返回 [client] 本轮使用的接收端策略。 */
                         override fun receiverPolicy(client: Any): ReceiverCompatibility.Policy =
-                            policy(reconnectOnStreamingInvite = reconnectEnabled)
+                            receiver.copy(reconnectOnStreamingInvite = reconnectEnabled)
 
-                        override fun screenReturnPolicy(client: Any): ReceiverCompatibility.Policy = policy(screenReturn = screenReturn)
+                        /** 返回 [client] 在检查时刻的回屏策略。 */
+                        override fun screenReturnPolicy(client: Any): ReceiverCompatibility.Policy =
+                            receiver.copy(screenReturn = screenReturn)
                     },
                 scheduling =
                     object : ScreenOwnershipScheduling {
@@ -157,6 +166,18 @@ class ScreenOwnershipIntegrationTest {
             modes.onChangeModes(params)
             ownership.enqueueModesAssert(token, "changeModes", requestKeyFrame = false)
             runNextControl()
+        }
+
+        /** 模拟车机在事件线程点选 CarPlay，按仲裁结果排队但暂不执行，无返回值。 */
+        fun queueUiRequest() {
+            val request = modes.onUserRequestedUi(takeAudio = false)
+            ownership.enqueueModesAssert(
+                token,
+                "requestUI",
+                requestKeyFrame = request.allowed,
+                retakeScreen = request.retake,
+                rebuildStream = ScreenReturnPolicy.rebuildStream(screenReturn, request.rebuildStream),
+            )
         }
 
         /** 执行下一个串行控制任务，无返回值。 */
@@ -201,6 +222,112 @@ class ScreenOwnershipIntegrationTest {
         assertTrue(harness.modes.phoneOwnsScreen)
         harness.change(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
         assertEquals(1, harness.recoveryCalls)
+    }
+
+    /** 回放归还期间到达的 requestUI，验证不再让屏或重拆新流，下一次真正的 TAKE 仍有效，无返回值。 */
+    @Test
+    fun requestUiDuringRecoveryCannotTearDownTheJustRestoredStream() {
+        val receivers =
+            listOf(
+                ReceiverProfile.Signals(),
+                ReceiverProfile.Signals(manufacturer = "Mercedes-Benz", model = "MB_D-M2-6"),
+                ReceiverProfile.Signals(manufacturer = "Volkswagen", model = "VW4131"),
+            )
+        for (signals in receivers) {
+            val policy = ReceiverCompatibility.resolve(signals, preset = VehiclePreset.AUTO)
+            for (releaseOnBorrow in listOf(false, true)) {
+                val harness = Harness(policy)
+                if (ReceiverCompatibility.allowScreenBorrowRelease(policy, VehiclePreset.AUTO, releaseOnBorrow)) {
+                    harness.installBorrow()
+                }
+                harness.recovery = {
+                    if (harness.recoveryCalls == 1) harness.queueUiRequest()
+                    harness.modes.onScreenStreamRestored()
+                    RecoveryOutcome.RESTORED
+                }
+                if (releaseOnBorrow) {
+                    harness.change(ScreenBorrowReplay.request())
+                    harness.change(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
+                } else {
+                    harness.change(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_TAKE))
+                    harness.queueUiRequest()
+                    harness.runNextControl()
+                }
+                harness.runNextControl()
+                assertEquals(1, harness.recoveryCalls)
+                assertEquals(1, harness.localFrameCalls)
+                assertEquals(1, harness.backgroundTasks.size)
+                assertTrue(harness.releasePayloads.isEmpty())
+                assertTrue(harness.sleeps.isEmpty())
+                assertTrue(harness.modes.phoneOwnsScreen)
+                assertFalse(harness.modes.screenNeedsRebuild)
+                harness.change(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_TAKE))
+                harness.queueUiRequest()
+                harness.runNextControl()
+                assertEquals(2, harness.recoveryCalls)
+            }
+        }
+    }
+
+    /** 归还声明应答前再次独占主屏时保持等待，只在下一次明确归还后恢复，无返回值。 */
+    @Test
+    fun renewedBorrowBeforeReturnAckKeepsVideoStopped() {
+        val harness = Harness()
+        val borrow = harness.installBorrow()
+        harness.recovery = {
+            harness.modes.onScreenStreamRestored()
+            RecoveryOutcome.RESTORED
+        }
+        harness.change(ScreenBorrowReplay.request())
+        harness.videoRunning = false
+        harness.acknowledge = {
+            harness.modes.onChangeModes(ScreenBorrowReplay.request())
+            true
+        }
+        harness.change(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
+        assertTrue(borrow.awaitingRebuild)
+        assertEquals(0, harness.recoveryCalls)
+        assertEquals(0, harness.localFrameCalls)
+        harness.acknowledge = { true }
+        harness.change(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
+        assertFalse(borrow.awaitingRebuild)
+        assertEquals(1, harness.recoveryCalls)
+    }
+
+    /** 确认回屏策略明确要求的重试不依赖尚未清除的让屏标记，无返回值。 */
+    @Test
+    fun explicitRetryStillRebuildsAnAlreadyRestoredScreen() {
+        for (merged in listOf(false, true)) {
+            val harness = Harness()
+            harness.screenReturn = ScreenReturnStrategy.REBUILD_RETRY
+            harness.recovery = { RecoveryOutcome.RESTORED }
+            harness.queueUiRequest()
+            harness.runNextControl()
+            if (merged) harness.ownership.enqueueModesAssert(harness.token, "changeModes", requestKeyFrame = false)
+            harness.runBackground("takeback-check")
+            harness.runNextControl()
+            assertEquals(1, harness.recoveryCalls)
+            harness.runBackground("takeback-check")
+            assertTrue(harness.controlTasks.isEmpty())
+        }
+    }
+
+    /** 连续两次图标请求在出队前合并时，保留首次从车机接管的动作，不临时让屏，无返回值。 */
+    @Test
+    fun doubleUiRequestBeforeDispatchDoesNotGiveTheScreenBack() {
+        val harness = Harness()
+        harness.recovery = {
+            harness.modes.onScreenStreamRestored()
+            RecoveryOutcome.RESTORED
+        }
+        harness.change(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_TAKE))
+        harness.queueUiRequest()
+        harness.queueUiRequest()
+        harness.runNextControl()
+        assertEquals(1, harness.recoveryCalls)
+        assertTrue(harness.controlTasks.isEmpty())
+        assertTrue(harness.releasePayloads.isEmpty())
+        assertTrue(harness.sleeps.isEmpty())
     }
 
     /** 验证未启用、未出画、启动期、拒绝、旧轮与应答期间归还均不拆流，无返回值。 */
@@ -339,8 +466,7 @@ class ScreenOwnershipIntegrationTest {
             requestKeyFrame = ui.allowed,
             retakeScreen = ui.retake,
             rebuildStream =
-                com.mcarplay.app.compat.ScreenReturnPolicy
-                    .rebuildStream(h.screenReturn, ui.rebuildStream),
+                ScreenReturnPolicy.rebuildStream(h.screenReturn, ui.rebuildStream),
         )
         h.runNextControl()
 
@@ -365,8 +491,7 @@ class ScreenOwnershipIntegrationTest {
             "requestUI",
             requestKeyFrame = ui.allowed,
             rebuildStream =
-                com.mcarplay.app.compat.ScreenReturnPolicy
-                    .rebuildStream(h.screenReturn, ui.rebuildStream),
+                ScreenReturnPolicy.rebuildStream(h.screenReturn, ui.rebuildStream),
         )
         h.runNextControl()
         assertEquals(1, h.recoveryCalls)
@@ -471,11 +596,3 @@ class ScreenOwnershipIntegrationTest {
         assertTrue(h.backgroundTasks.isEmpty())
     }
 }
-
-private fun policy(
-    screenReturn: ScreenReturnStrategy = ScreenReturnStrategy.OFF,
-    reconnectOnStreamingInvite: Boolean = false,
-): ReceiverCompatibility.Policy =
-    ReceiverCompatibility
-        .resolve(ReceiverProfile.Signals(), preset = VehiclePreset.GENERIC)
-        .copy(screenReturn = screenReturn, reconnectOnStreamingInvite = reconnectOnStreamingInvite)

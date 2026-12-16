@@ -1,3 +1,4 @@
+/** 校验下载的 APK 是否与当前应用、Android 系统和发行版本匹配。 */
 package com.mcarplay.app.update
 
 import android.content.Context
@@ -6,6 +7,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import java.security.MessageDigest
 
+/**
+ * @constructor 用包管理器读取的元数据构造 APK 身份信息。
+ * @property packageName 应用包名。
+ * @property versionName 版本名称。
+ * @property versionCode Android 版本编码。
+ * @property signerDigests 当前签名证书的 SHA-256 集合。
+ * @property minSdk 应用要求的最低 Android API 级别。
+ */
 data class ApkIdentity(
     val packageName: String,
     val versionName: String,
@@ -14,7 +23,9 @@ data class ApkIdentity(
     val minSdk: Int,
 )
 
+/** 下载完成和交给安装器之前共用的校验逻辑。 */
 object ApkUpdateVerifier {
+    /** 检查 [candidate] 能否在 [sdk] 上以 [version] 覆盖 [installed]；通过无返回值，不兼容时抛出异常。 */
     fun requireCompatible(
         installed: ApkIdentity,
         candidate: ApkIdentity,
@@ -35,6 +46,7 @@ object ApkUpdateVerifier {
         }
     }
 
+    /** 在 [job] 控制下用 [context] 核对 [downloaded] 的摘要、签名和 [release] 版本；通过无返回值，失败时抛出异常。 */
     @Suppress("DEPRECATION")
     fun verify(
         context: Context,
@@ -53,6 +65,7 @@ object ApkUpdateVerifier {
         job.check()
     }
 
+    /** 从 [info] 提取并返回安装兼容性所需的身份信息。 */
     private fun identity(info: PackageInfo): ApkIdentity =
         ApkIdentity(
             info.packageName,

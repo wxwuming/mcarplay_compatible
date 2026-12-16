@@ -99,10 +99,14 @@ development builds (`N` is 1–9999). Tag workflows use the base version.
 Do not mix numbered development builds and stable builds of the same base version
 when testing Android upgrade ordering.
 
-Tag builds also record the release tag for the [in-app updater](UPDATES.md).
-Retain `mcarplay-<base>.apk`, `SHA256SUMS.txt` and the same signing key. Forks must
-change `UpdateSource.REPOSITORY` before distributing APKs that check for updates.
-标签构建同时记录应用内更新所需的发行标签；请保持上述资产命名与签名密钥，Fork 发布前修改更新仓库常量。
+Tag builds record the release tag for the [in-app updater](UPDATES.md) and bundled release notes.
+The updater reads only public Releases in `wxwuming/mcarplay_compatible`, not Actions artifacts.
+Keep `mcarplay-<base>.apk`, `SHA256SUMS.txt` and the same signing key. To distribute a different
+fork, change `UpdateSource.REPOSITORY` and its independent test fixture `EXPECTED_REPOSITORY` together.
+
+标签构建记录应用内更新和离线版本说明所需的发行标签。应用只读取 `wxwuming/mcarplay_compatible` 的公开 Release，
+不读取 Actions 构建产物。请沿用上述资产命名与签名密钥。若改为其他仓库发布，请同时修改
+`UpdateSource.REPOSITORY` 与独立测试样本 `EXPECTED_REPOSITORY`。
 
 ## 中文快速操作
 

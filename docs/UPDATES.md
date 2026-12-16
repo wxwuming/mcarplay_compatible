@@ -2,23 +2,24 @@
 
 ## Use / 使用
 
-While parked, disconnect CarPlay and stop the CarWith self-test. Open **检查更新**
-on the main screen. This queries GitHub automatically when the update screen opens;
-**检查更新** retries it. The app does not check in the background at startup.
-**包含预发布版本** defaults to enabled and is remembered. Read the release notes,
-tap **下载更新**, then **安装更新**. Allow this app as an installation source if Android
+While parked, disconnect CarPlay and stop the CarWith self-test. Open **Settings → Check for updates**.
+This queries GitHub automatically when the update screen opens;
+**Check for updates** retries it. The app does not check in the background at startup.
+**Include prereleases** defaults to enabled and is remembered. Read the release notes,
+tap **Download and verify APK**, then **Install update**. Allow this app as an installation source if Android
 asks, and confirm in the system installer. Cancelling does not remove the installed app.
 
-停车、断开 CarPlay 并停止 CarWith 自检后，打开首页 **检查更新**。进入该页面会自动查询一次，
+停车、断开 CarPlay 并停止 CarWith 自检后，打开 **设置 → 检查更新**。进入该页面会自动查询一次，
 点击同名按钮可重试；不会在应用启动时后台检查。**包含预发布版本** 默认开启并记住选择。
-查看说明，依次点击 **下载更新**、**安装更新**；按 Android 提示允许此应用作为安装来源，
+查看说明，依次点击 **下载并校验 APK**、**安装更新**；按 Android 提示允许此应用作为安装来源，
 再在系统安装器中确认。取消不会卸载当前应用。
 
 ## Source and version ordering / 来源与版本排序
 
-- Fixed source: `wangxso/mcarplay` public GitHub Releases; no credentials, mirrors,
-  arbitrary source URL or Actions artifact download. Fork maintainers must change
-  `UpdateSource.REPOSITORY` to their own trusted repository before distributing.
+- The only source is [wxwuming/mcarplay_compatible Releases](https://github.com/wxwuming/mcarplay_compatible/releases).
+  Both channels, the browser link and asset URLs derive from `UpdateSource.REPOSITORY`.
+  An empty list or a missing stable release does not trigger a fallback to upstream.
+  No credentials, mirrors, custom URLs or Actions artifacts are used.
 - Stable-only uses `/releases/latest`; previews use the most recent 20 releases,
   ordered numerically by `vX.Y.Z[-test.N]`. A stable version sorts after its previews.
   Drafts, malformed tags and releases without a unique standard APK and SHA-256 are skipped.
@@ -33,8 +34,9 @@ asks, and confirm in the system installer. Cancelling does not remove the instal
   APKs as interchangeable updates. The release workflow must keep its existing naming,
   base-version encoding and signing key.
 
-固定来源为 `wangxso/mcarplay` 的公开 GitHub Releases，无令牌、镜像、自定义来源或 Actions 产物下载。
-Fork 维护者发布前须修改 `UpdateSource.REPOSITORY`。正式版使用 `/releases/latest`；
+唯一更新源是 [wxwuming/mcarplay_compatible 的公开发行页](https://github.com/wxwuming/mcarplay_compatible/releases)。
+两个频道、浏览器入口和资产地址均由 `UpdateSource.REPOSITORY` 确定。列表为空或没有正式版时不回退到上游，
+不使用令牌、镜像、自定义来源或 Actions 产物。正式版使用 `/releases/latest`；
 包含预发布时读取最近 20 个 Release，按 `vX.Y.Z[-test.N]` 的数字顺序排序，同基础版本正式版在预发布之后。
 草稿、异常标签、缺少唯一标准 APK 或校验值的发行项会跳过。
 
@@ -46,8 +48,9 @@ GitHub 标签构建自动将标签记录到 `BuildConfig.RELEASE_TAG`；本地�
 
 ## Verification and privacy / 校验与隐私
 
-The downloader accepts only this repository's asset paths, HTTPS and GitHub/CDN
-redirects. APKs are bounded to 100 MB and the declared size. SHA-256 comes from
+The downloader accepts only this repository's asset paths and checks every HTTPS redirect.
+Other repositories are rejected; GitHub's asset CDN is allowed.
+APKs are bounded to 100 MB and the declared size. SHA-256 comes from
 GitHub's asset digest, or `SHA256SUMS.txt` when the digest is unavailable. It detects
 corrupt/mismatched downloads; a checksum from the same source is not an independent signature.
 Partial files are deleted on failure/cancellation. Network waits may delay cancellation.
@@ -66,7 +69,8 @@ closing the screen cancels work; backgrounding has no persistent-download guaran
 and process death has no automatic download/install resume.
 There is no periodic polling, silent installation or installation-success claim.
 
-下载只接受本仓库资产路径、HTTPS 与 GitHub/CDN 跳转，限制为声明大小且不超过 100 MB。
+下载只接受本仓库资产路径，逐跳校验 HTTPS 地址，允许 GitHub 资产分发服务，拒绝跨仓库跳转。
+APK 大小必须符合声明且不超过 100 MB。
 优先使用 GitHub 资产 digest，缺失时读取 `SHA256SUMS.txt`；同源校验和只能检出损坏或错配，
 不是独立签名。失败/取消清理未完成文件，网络等待可能延迟取消。
 APK 保存在私有缓存；启用安装按钮前及启动安装器前均检查哈希、包名、发行版本、minSdk 和当前签名证书一致性。

@@ -1,3 +1,4 @@
+/** 将单个 AirPlay 事件通道中的有效命令分发给资源仲裁、媒体和输入端口。 */
 package com.mcarplay.app.session
 
 import android.view.KeyEvent
@@ -57,8 +58,9 @@ internal class EventCommandRouter(
             )
         }
 
-    fun onCommand(command: Map<*, *>) {
-        if (isStaleClient() || !scope.isActive) return
+    /** 处理本轮 [command]，返回是否通过客户端及轮次守卫，不代表控制请求已应答或车机已显示。 */
+    fun onCommand(command: Map<*, *>): Boolean {
+        if (isStaleClient() || !scope.isActive) return false
         when (command["type"]) {
             "hidSendReport" -> {
                 val uuid = command["uuid"]?.toString()
@@ -334,6 +336,7 @@ internal class EventCommandRouter(
                             }.take(600),
                 )
         }
+        return true
     }
 
     internal interface EventClient {

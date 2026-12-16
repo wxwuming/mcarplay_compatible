@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 检查更新与蓝牙抓包页共享的操作按钮样式。 -->
 <resources>
     <!-- 更新页按钮：与 DarkMessageDialog 竖排按钮同款胶囊（bg_btn_tonal），不用系统 Button 外观 -->
     <style name="Widget.Mcarplay.UpdateButton" parent="">

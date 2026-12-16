@@ -77,8 +77,10 @@
 
 ## 第三方代码与许可
 
-本项目基于 MIT 许可的 [CarDeck](https://github.com/shaonialife/cardeck) 继续开发，
-保留其原始版权和许可证。依赖库与研究参考见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+[wxwuming/mcarplay_compatible](https://github.com/wxwuming/mcarplay_compatible) 是基于
+[wangxso/mcarplay](https://github.com/wangxso/mcarplay) 独立维护的兼容性分支，原项目源自
+[CarDeck](https://github.com/shaonialife/cardeck)。本分支保留[上游声明](NOTICE)和原始 MIT 许可证。
+依赖库与研究参考见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 第三方项目仍受其自身许可证约束；本项目的声明不会改变这些许可义务。
 `reference/` 及本地研究 APK 不进入源码分发包。请勿分发从固件或设备中提取的私钥或私有素材。
 
@@ -88,4 +90,4 @@
 
 ---
 
-*最后更新：2026-10-26*
+*最后更新：2026-12-15*

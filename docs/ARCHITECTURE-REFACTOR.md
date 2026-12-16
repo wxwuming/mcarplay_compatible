@@ -202,7 +202,7 @@ Active 架构契约；当前路线以上文和 Issue #164 为准。
 
 | # | 机制 | 位置 | 语义 |
 | --- | --- | --- | --- |
-| 1 | `sessionStarting: AtomicBoolean` | SessionController | 会话建立互斥；被 6 处外部代码读取（MainActivity、UpdateActivity） |
+| 1 | `sessionStarting: AtomicBoolean` | SessionController | 会话建立互斥；由 MainActivity、UpdateActivity 和 `remote` 变体的 UsbNcmAutoConnector 读取 |
 | 2 | `connectCancelled` | SessionController | 用户取消，**也**被 `onSenderLinkClosed` 用来踢掉配对线程 |
 | 3 | `ReceiverDetectionRuntime` epoch | `ownsConnection()` | 端点观测是否属于当前连接 |
 | 4 | `AirPlayClient.connectionGeneration` | `isConnectionCurrent` 10 处 | 客户端连接代际 |

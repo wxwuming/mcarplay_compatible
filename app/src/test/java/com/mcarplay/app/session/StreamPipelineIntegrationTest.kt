@@ -2,16 +2,16 @@
 package com.mcarplay.app.session
 
 import android.app.Application
-import com.mcarplay.app.airplay.AirPlayClient
 import com.mcarplay.app.airplay.ModeArbiter
 import com.mcarplay.app.airplay.ScreenBorrowRelease
 import com.mcarplay.app.airplay.ScreenBorrowReplay
 import com.mcarplay.app.carlife.CarLifeSessionRegistry
-import com.mcarplay.app.session.StreamPipelineTestSupport.cipher
 import com.mcarplay.app.session.StreamPipelineTestSupport.client
 import com.mcarplay.app.session.StreamPipelineTestSupport.plan
+import com.mcarplay.app.session.StreamPipelineTestSupport.readyPort
 import com.mcarplay.app.session.StreamPipelineTestSupport.sender
 import com.mcarplay.app.session.StreamPipelineTestSupport.setSenderRunning
+import com.mcarplay.app.session.StreamPipelineTestSupport.withDataServer
 import com.mcarplay.app.video.VideoSender
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,15 +20,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetAddress
-import java.net.ServerSocket
 import java.net.SocketTimeoutException
 
 /**
  * Phase 2g-2 I 层：用真实 `VideoSender` + 本机回环数据端口串起「恢复重建 → 重新发布输出」，
  * 并验证旧 CarLife 源迟到 `onEnded` 不会停掉恢复后的新一轮发送端（B-18）。
  *
- * 不触达设备、实车或车机；数据端口只是接受 TCP 连接的本机 [ServerSocket]。
+ * 不触达设备、实车或车机；数据端口只是接受 TCP 连接的本机回环端口。
  */
 class StreamPipelineIntegrationTest {
     private val ports = FakeStreamPorts()
@@ -245,11 +243,6 @@ class StreamPipelineIntegrationTest {
         }
     }
 
-    private fun readyPort(dataServer: ServerSocket): FakeRecoveryPort =
-        FakeRecoveryPort().apply {
-            screenInfo = AirPlayClient.ScreenStreamInfo(7L, dataServer.localPort, cipher())
-        }
-
     /** 用 [port] 绑定自绘显示，按 [firstFrame] 模拟是否已出画，返回旧发送端。 */
     private fun installDashboard(
         port: FakeRecoveryPort,
@@ -283,11 +276,4 @@ class StreamPipelineIntegrationTest {
     }
 
     private fun recover(): ScreenRecoveryResult = pipeline.recoveryOrNull()!!.invoke()
-
-    private fun withDataServer(block: (ServerSocket) -> Unit) {
-        ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
-            server.soTimeout = 5_000
-            block(server)
-        }
-    }
 }

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- English error messages for in-app updates. -->
 <resources>
     <string name="update_err_local_version">The current version format is not recognized; open the Releases page</string>
     <string name="update_err_cancelled">The update was cancelled</string>
@@ -14,7 +15,7 @@
     <string name="update_err_signature_mismatch">The APK signature does not match this app, so it cannot be installed over it. Debug and release builds usually use different certificates; nothing is uninstalled or cleared automatically.</string>
     <string name="update_err_apk_unreadable">Could not read the APK package information or signature</string>
     <string name="update_err_untrusted_url">The download URL does not belong to this repository; refused</string>
-    <string name="update_err_untrusted_redirect">The update redirected to a non-GitHub HTTPS address; refused</string>
+    <string name="update_err_untrusted_redirect">The update URL is outside this repository or a trusted GitHub download service; refused</string>
     <string name="update_err_bad_redirect">GitHub returned an invalid download redirect</string>
     <string name="update_err_rate_limit">GitHub rate-limited the request; try later or open the Releases page</string>
     <string name="update_err_redirect_limit">Too many GitHub download redirects; stopped</string>

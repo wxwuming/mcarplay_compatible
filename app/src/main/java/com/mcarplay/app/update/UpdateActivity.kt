@@ -1,3 +1,4 @@
+/** 设置页的手动更新流程：查询本仓库、下载并校验更新，由用户确认系统安装。 */
 package com.mcarplay.app.update
 
 import android.content.Intent
@@ -26,22 +27,63 @@ import com.mcarplay.app.util.Bg
 import com.mcarplay.app.util.DebugFileLog
 import java.io.File
 
-/** Manual, foreground-only update flow. The Android installer remains the final authority. */
+/** APK 大小显示采用的每 KiB 字节数。 */
+private const val BYTES_PER_KIB = 1024
+
+/** 启动新下载前保留的最近已下载 APK 个数。 */
+private const val CACHED_APK_COUNT = 2
+
+/** 除最后一次进度外，刷新主线程的最短间隔，单位为毫秒。 */
+private const val PROGRESS_INTERVAL_MS = 250L
+
+/** 进度条满刻度，单位为百分比。 */
+private const val FULL_PROGRESS = 100L
+
+/** 不可操作控件的透明度，范围为 0 至 1。 */
+private const val DISABLED_ALPHA = 0.45f
+
+/** 由 Android 无参构造的更新页，退出页面即取消尚未完成的任务。 */
 class UpdateActivity : AppCompatActivity() {
+    /** 当前操作状态和错误提示。 */
     private lateinit var status: TextView
+
+    /** 当前候选版本的本地化说明。 */
     private lateinit var notes: TextView
+
+    /** 查询与下载进度。 */
     private lateinit var progress: ProgressBar
+
+    /** 手动重查按钮。 */
     private lateinit var check: Button
+
+    /** 下载候选 APK 的入口。 */
     private lateinit var download: Button
+
+    /** 交给系统安装器的入口。 */
     private lateinit var install: Button
+
+    /** 取消当前任务的入口。 */
     private lateinit var cancel: Button
+
+    /** 是否检查预发布版本。 */
     private lateinit var preview: CheckBox
+
+    /** 当前频道选出的最新发行项。 */
     private var candidate: GitHubRelease? = null
+
+    /** 完成下载并通过第一轮身份校验的文件。 */
     private var verified: DownloadedUpdate? = null
+
+    /** 本页面持有的可取消任务。 */
     private var activeJob: UpdateJob? = null
-    private var busy = false
+
+    /** 是否正在执行更新任务。 */
+    private val busy: Boolean get() = activeJob != null
+
+    /** 是否正在等待用户批准此应用作为安装来源。 */
     private var pendingInstall = false
 
+    /** 安装来源权限页面返回后，仅对用户主动发起的安装重新校验。 */
     private val unknownSources =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (pendingInstall) {
@@ -54,6 +96,7 @@ class UpdateActivity : AppCompatActivity() {
             }
         }
 
+    /** 使用 [savedInstanceState] 恢复页面，绑定操作并检查当前频道，无返回值。 */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_update)
@@ -99,6 +142,7 @@ class UpdateActivity : AppCompatActivity() {
         requestCheck()
     }
 
+    /** 无入参；返回当前是否没有连接、建连或自检任务，忙碌时提示用户。 */
     private fun connectionIdle(): Boolean {
         if (SessionController.isSessionRunning() || SessionController.sessionStarting.get() || CarLifeDiagnostics.isRunning()) {
             status.setText(R.string.update_connection_active)
@@ -107,6 +151,7 @@ class UpdateActivity : AppCompatActivity() {
         return true
     }
 
+    /** 按用户选择的频道异步查询本仓库，刷新状态和版本说明，无入参和返回值。 */
     private fun requestCheck() {
         if (busy || !connectionIdle()) return
         candidate = null
@@ -124,18 +169,18 @@ class UpdateActivity : AppCompatActivity() {
                 val relation = relation(release)
                 status.text =
                     when (relation) {
-                        UpdateRelation.NEWER ->
+                        UpdateRelation.Newer ->
                             getString(if (release.preview) R.string.update_new_preview else R.string.update_new_stable, release.version.tag)
-                        UpdateRelation.SAME -> getString(R.string.update_latest, release.version.tag)
-                        UpdateRelation.OLDER -> getString(R.string.update_older, release.version.tag)
-                        UpdateRelation.UNKNOWN_SAME_BASE -> getString(R.string.update_same_base, release.version.tag)
+                        UpdateRelation.Same -> getString(R.string.update_latest, release.version.tag)
+                        UpdateRelation.Older -> getString(R.string.update_older, release.version.tag)
+                        UpdateRelation.UnknownSameBase -> getString(R.string.update_same_base, release.version.tag)
                     }
                 // 发行说明是中英双语的 CHANGELOG 条目：只显示当前界面语言那一半
                 val body =
                     ReleaseNotes.localize(release.notes, AppLanguage.current(this))?.let(WhatsNewDialog::render)
                         ?: release.notes.ifBlank { getString(R.string.update_no_notes) }
                 notes.text =
-                    SpannableStringBuilder(getString(R.string.update_release_notes, release.title, release.apk.size / 1024))
+                    SpannableStringBuilder(getString(R.string.update_release_notes, release.title, release.apk.size / BYTES_PER_KIB))
                         .append(body)
                 if (BuildConfig.DEBUG) notes.append(getString(R.string.update_debug_warning))
                 if (BuildConfig.FLAVOR != "standard") notes.append(getString(R.string.update_remote_warning))
@@ -143,6 +188,7 @@ class UpdateActivity : AppCompatActivity() {
         }
     }
 
+    /** 比较 [release] 与安装包内的版本和发行标签，返回更新关系。 */
     private fun relation(release: GitHubRelease): UpdateRelation {
         val base =
             ReleaseVersion.parse(BuildConfig.BASE_VERSION)
@@ -150,9 +196,10 @@ class UpdateActivity : AppCompatActivity() {
         return compareRelease(release.version, base, BuildConfig.RELEASE_TAG)
     }
 
+    /** 下载并校验当前候选版本，报告进度并移除验证失败的文件，无入参和返回值。 */
     private fun requestDownload() {
         val release = candidate ?: return
-        if (!connectionIdle() || relation(release) != UpdateRelation.NEWER) return
+        if (!connectionIdle() || relation(release) != UpdateRelation.Newer) return
         status.text = getString(R.string.update_downloading, release.version.tag)
         verified = null
         task({ job ->
@@ -162,18 +209,18 @@ class UpdateActivity : AppCompatActivity() {
                 .listFiles()
                 ?.filter { it.name.startsWith("mcarplay-update-") && it.extension == "apk" }
                 ?.sortedByDescending { it.lastModified() }
-                ?.drop(2)
+                ?.drop(CACHED_APK_COUNT)
                 ?.forEach { it.delete() }
             var lastProgress = 0L
             val artifact =
                 UpdateDownloader().download(release, directory, job) { received, total ->
                     val now = SystemClock.elapsedRealtime()
-                    if (now - lastProgress >= 250 || received == total) {
+                    if (now - lastProgress >= PROGRESS_INTERVAL_MS || received == total) {
                         lastProgress = now
                         ui {
                             progress.isIndeterminate = false
-                            progress.progress = (received * 100 / total).toInt()
-                            status.text = getString(R.string.update_download_progress, received / 1024, total / 1024)
+                            progress.progress = (received * FULL_PROGRESS / total).toInt()
+                            status.text = getString(R.string.update_download_progress, received / BYTES_PER_KIB, total / BYTES_PER_KIB)
                         }
                     }
                 }
@@ -192,6 +239,7 @@ class UpdateActivity : AppCompatActivity() {
         }
     }
 
+    /** 再次校验 APK，经用户授权后调用系统安装器，无入参和返回值。 */
     private fun requestInstall() {
         val artifact = verified ?: return
         val release = candidate ?: return
@@ -222,6 +270,7 @@ class UpdateActivity : AppCompatActivity() {
         }
     }
 
+    /** 后台执行可取消的 [work]，成功后在主线程调用 [success]，统一显示错误；无返回值。 */
     private fun <T> task(
         work: (UpdateJob) -> T,
         success: (T) -> Unit,
@@ -233,7 +282,6 @@ class UpdateActivity : AppCompatActivity() {
             return
         }
         activeJob = job
-        busy = true
         refresh()
         Bg.run("github-update") {
             val result = runCatching { work(job).also { job.check() } }
@@ -246,7 +294,6 @@ class UpdateActivity : AppCompatActivity() {
             UpdateJobs.release(job)
             ui {
                 activeJob = null
-                busy = false
                 val outcome = if (job.isCancelled) Result.failure<T>(UpdateException("CANCELLED", "更新操作已取消")) else result
                 outcome.fold(success) { error ->
                     status.text =
@@ -261,6 +308,7 @@ class UpdateActivity : AppCompatActivity() {
         }
     }
 
+    /** 根据当前任务、版本和验证结果设置可用操作，无入参和返回值。 */
     private fun refresh() {
         check.isEnabled = !busy
         preview.isEnabled = !busy
@@ -271,15 +319,17 @@ class UpdateActivity : AppCompatActivity() {
         download.isEnabled = !busy &&
             verified == null &&
             BuildConfig.FLAVOR == "standard" &&
-            candidate?.let { relation(it) == UpdateRelation.NEWER } == true
+            candidate?.let { relation(it) == UpdateRelation.Newer } == true
         install.isEnabled = !busy && verified != null
-        listOf(check, download, install, cancel, preview).forEach { it.alpha = if (it.isEnabled) 1f else 0.45f }
+        listOf(check, download, install, cancel, preview).forEach { it.alpha = if (it.isEnabled) 1f else DISABLED_ALPHA }
     }
 
+    /** 页面仍有效时在主线程执行 [block]，无返回值。 */
     private fun ui(block: () -> Unit) {
         runOnUiThread { if (!isFinishing && !isDestroyed) block() }
     }
 
+    /** 页面销毁时取消当前更新任务，无入参和返回值。 */
     override fun onDestroy() {
         activeJob?.cancel()
         super.onDestroy()

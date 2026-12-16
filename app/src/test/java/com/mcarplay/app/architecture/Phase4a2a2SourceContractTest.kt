@@ -1,3 +1,4 @@
+/** 约束 Wi-Fi 交接、发现准备及配对工作线程的生产接线。 */
 package com.mcarplay.app.architecture
 
 import org.junit.Assert.assertEquals
@@ -91,7 +92,11 @@ class Phase4a2a2SourceContractTest {
         val prepare = functionBody(controller, "private fun prepareAttemptDiscovery(")
         requireOrder(
             prepare,
-            "wifiHandoffGuard.runIfActive({ connectionSession.handoffCancelled(attempt) })",
+            "wifiHandoffGuard.runIfActive({ connectionSession.handoffCancelled(attempt) || (recovering && recoveryTargetLost()) })",
+            "if (lease.interrupted()) return@runIfActive",
+            "if (recovering) {",
+            "ctrlAdvertiser?.resetInviteCount()",
+            "ctrlInviteEvidence = null",
             "ctrlAdvertiser?.ensureForNetwork(",
             "endpointBrowser?.restart()",
         )

@@ -1,3 +1,4 @@
+/** 校验会话层与端点发现器之间的生产接线、取消和端点归属契约。 */
 package com.mcarplay.app.architecture
 
 import org.junit.Assert.assertEquals
@@ -446,7 +447,7 @@ class EndpointResolverWiringTest {
             "生产适配器必须保留可取消的 awaitCtrlInvite 端口",
             adapter.contains(
                 "awaitCtrlInvite( attempt.input.endpoint, timeoutMillis, " +
-                    "{ connectionSession.handoffCancelled(attempt) }, ) { millis -> " +
+                    "{ connectionSession.handoffCancelled(attempt) || discoveryInterrupted() }, ) { millis -> " +
                     "if (!attempt.scope.sleep(millis)) throw InterruptedException(",
             ),
         )

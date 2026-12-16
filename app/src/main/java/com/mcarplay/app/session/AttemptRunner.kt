@@ -1,3 +1,4 @@
+/** 执行单轮 Wi-Fi 交接、接收端发现、配对和 SETUP，跨轮恢复由会话层负责。 */
 package com.mcarplay.app.session
 
 import androidx.annotation.StringRes
@@ -39,6 +40,12 @@ internal class AttemptRunFacts {
 }
 
 internal interface AttemptNetworkPort {
+    /** 检查发现时使用的绑定。@return 无线绑定已丢失或被替换时为 true，有线连接始终为 false。 */
+    fun discoveryInterrupted(): Boolean = false
+
+    /** 请求恢复投屏网络。@param attempt 原交接轮次。@return 可重新开始端点发现时为 true。 */
+    fun recoverDiscovery(attempt: Attempt): Boolean = false
+
     fun endpointSelfContained(endpoint: Iap2SenderSession.CarPlayEndpoint): Boolean
 
     fun hasUsableAddresses(endpoint: Iap2SenderSession.CarPlayEndpoint): Boolean
@@ -237,15 +244,32 @@ internal class AttemptRunner(
         onNetworkReady(AttemptRunFacts())
     }
 
+    /**
+     * 发现时丢网最多重走一次发现，不能把旧地址交给新的 Wi-Fi 绑定。
+     * @param attempt 当前交接轮次。
+     * @param facts 本轮连接进度。
+     * @return 已完成 SETUP 的会话，未能准备时返回 null。
+     */
     fun prepare(
         attempt: Attempt,
         facts: AttemptRunFacts,
     ): PreparedAttempt? {
-        val discovered = discover(attempt) ?: return null
-        val paired = pair(attempt, discovered, facts) ?: return null
+        var discovered = discover(attempt)
+        if (network.discoveryInterrupted()) {
+            output.log("WIFI: 发现期间投屏网络失效，丢弃本轮地址与邀请")
+            if (!network.recoverDiscovery(attempt) || !join.prepareDiscovery(attempt) || network.discoveryInterrupted()) return null
+            output.log("WIFI: 投屏专属网络已恢复，重新发现车机端点")
+            discovered = discover(attempt)
+            if (network.discoveryInterrupted()) {
+                output.log("WIFI: 重新发现时再次丢网，停止本轮连接")
+                return null
+            }
+        }
+        val paired = pair(attempt, discovered ?: return null, facts) ?: return null
         return setup(attempt, paired, facts)
     }
 
+    /** 解析当前绑定上的端点。@param attempt 当前交接轮次。@return 解析结果，取消或丢网时返回 null。 */
     private fun discover(attempt: Attempt): DiscoveredAttempt? {
         val scope = attempt.scope
         val input = attempt.input
@@ -255,6 +279,7 @@ internal class AttemptRunner(
             lifecycle.releaseHandoff(attempt)
             return null
         }
+        if (network.discoveryInterrupted()) return null
         val endpointSelfContained = network.endpointSelfContained(endpoint)
         val endpointReady =
             if (endpointSelfContained) {
@@ -266,12 +291,14 @@ internal class AttemptRunner(
             } else {
                 network.awaitInvite(attempt, ctrlInviteWaitMs)
             }
+        if (network.discoveryInterrupted()) return null
         val detachedWithoutInvite = !endpointReady && network.wifiDetached(attempt)
         var effectiveEndpoint =
             network.resolve(
                 attempt,
                 allowGatewayFallback = !detachedWithoutInvite,
             )
+        if (network.discoveryInterrupted()) return null
         effectiveEndpoint = network.mergePending(attempt, effectiveEndpoint)
         if (detachedWithoutInvite &&
             (
@@ -323,6 +350,10 @@ internal class AttemptRunner(
             return null
         }
         session.publishClient(attempt, client)
+        if (network.discoveryInterrupted()) {
+            clients.close(client)
+            return null
+        }
         network.drainPending(client)
         val compatibility = ReceiverCompatibility.describe(client.receiverCompatibility())
         output.log(compatibility)

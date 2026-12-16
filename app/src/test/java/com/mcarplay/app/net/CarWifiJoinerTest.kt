@@ -1,3 +1,4 @@
+/** 验证车机网络加入、网络偏好及端点交接期间的交互与恢复边界。 */
 package com.mcarplay.app.net
 
 import com.mcarplay.app.R
@@ -479,6 +480,8 @@ class CarWifiJoinerTest {
                     R.string.sc_cancelled -> "sc_cancelled"
                     R.string.sc_wifi_off -> "sc_wifi_off"
                     R.string.sc_join_failed_title -> "sc_join_failed_title"
+                    R.string.sc_hotspot_lost -> "sc_hotspot_lost"
+                    R.string.sc_discovery_wifi_retry -> "sc_discovery_wifi_retry"
                     R.string.sc_phone_join_failed_body -> "sc_phone_join_failed_body"
                     R.string.sc_phone_join_failed_retry -> "sc_phone_join_failed_retry"
                     R.string.sc_join_failed_body -> "sc_join_failed_body"
@@ -1015,6 +1018,80 @@ class CarWifiJoinerTest {
                 assertTrue(h.trace.filterIsInstance<Trace.ShellExec>().all { it.command == "cmd wifi status" })
             }
         }
+    }
+
+    /** 手机流量模式下仅明确同意才发起一次专属重试，禁止系统热点兜底。无入参，无返回值。 */
+    @Test
+    fun discoveryRetryRequiresConfirmationAndNeverChangesInternetNetwork() {
+        val wifi = wifiConfig()
+        for (consent in listOf(true, false, null)) {
+            val harness = Harness()
+            harness.preference = CarWifiInternetPreference.PHONE
+            harness.link.activeWifiNetwork = WifiId("unrelated-system-network")
+            harness.link.systemStateBySsid[wifi.ssid] = CarWifiLink.SystemWifiState.TARGET
+            val projection = WifiId("projection")
+            val binding = NetworkBinding<WifiId, Any>({ true }, { true }, {})
+            val owner = Any()
+            binding.replaceRequest(owner, wifi.ssid)
+            binding.bind(owner, projection)
+            val lease = binding.discoveryLease()
+            binding.lost(owner, projection)
+            harness.link.onJoinCarPlayNetwork = { _, _, _, _, _, _, _, _, _ ->
+                val retry = Any()
+                assertNull(binding.replaceRequest(retry, wifi.ssid))
+                binding.bind(retry, projection)
+                CarWifiLink.JoinResult.Joined(projection, binding.discoveryLease())
+            }
+            harness.dialogAnswers.addLast(consent)
+            val recovered = harness.joiner.recoverDiscovery(lease, wifi, { false }, { true }, { _, _ -> true })
+            assertEquals(consent == true, recovered != null)
+            assertEquals(if (recovered != null) wifi.ssid else null, harness.state.boundCarSsid)
+            assertEquals(1, harness.trace.filterIsInstance<Trace.Ask>().size)
+            val joins = harness.trace.filterIsInstance<Trace.JoinCarPlayNetwork>()
+            if (recovered != null) {
+                assertTrue(recovered.ownsRequest())
+                assertFalse(recovered.interrupted())
+                assertFalse(lease.ownsRequest())
+                val call = joins.single()
+                assertEquals(wifi.ssid, call.ssid)
+                assertEquals(WifiCarPlayConnector.FIRST_WINDOW_MS, call.timeoutMillis)
+                assertFalse(call.hasQuickFallback || call.hasDeepFallback)
+            } else {
+                assertTrue(joins.isEmpty())
+            }
+            assertTrue(harness.trace.filterIsInstance<Trace.ShellExec>().isEmpty())
+            assertTrue(harness.trace.filterIsInstance<Trace.BindVerifiedAndRegister>().isEmpty())
+        }
+    }
+
+    /** 同 SSID 甚至等值网络也不能冒充先前成功的重试。无入参，无返回值。 */
+    @Test
+    fun recoveryRejectsReplacementEvenIfNameAndNetworkValueMatch() {
+        val harness = Harness()
+        val wifi = wifiConfig()
+        val network = WifiId("projection")
+        val binding = NetworkBinding<WifiId, Any>({ true }, { true }, {})
+        val owner = Any()
+        val replacement = Any()
+        binding.replaceRequest(owner, wifi.ssid)
+        binding.bind(owner, network)
+        val lease = binding.discoveryLease()
+        binding.lost(owner, network)
+        harness.preference = CarWifiInternetPreference.PHONE
+        harness.dialogAnswers.addLast(true)
+        harness.link.onJoinCarPlayNetwork = { _, _, _, _, _, _, _, _, _ ->
+            val retry = Any()
+            binding.replaceRequest(retry, wifi.ssid)
+            binding.bind(retry, network)
+            val result = CarWifiLink.JoinResult.Joined(network, binding.discoveryLease())
+            binding.replaceRequest(replacement, wifi.ssid)
+            binding.bind(replacement, network.copy())
+            result
+        }
+        assertNull(harness.joiner.recoverDiscovery(lease, wifi, { false }, { true }, { _, _ -> true }))
+        assertNull(harness.state.boundCarSsid)
+        assertTrue(binding.isCurrent(replacement))
+        assertEquals(network, binding.current())
     }
 
     @Test

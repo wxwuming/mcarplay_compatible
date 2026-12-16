@@ -1,3 +1,4 @@
+/** 按网络偏好协调车机 Wi-Fi 加入、核验、提示与发现前交接。 */
 package com.mcarplay.app.net
 
 import androidx.annotation.StringRes
@@ -522,8 +523,7 @@ internal class CarWifiJoiner<N : Any, T : Any>(
                 }
             }
         if (result is CarWifiLink.JoinResult.Joined) {
-            boundCarSsid = wifi.ssid
-            ui.phase(t(R.string.sc_joined))
+            markProjectionJoined(wifi.ssid)
             // 关键时机：bindProcessToNetwork 完成后再注册，车机才能看到 ctrl 广播
             reannounce(wifi.ssid, true, connector.currentNetwork)
             appendLog(">>> WiFi 已加入车机热点（应用专属网络），ctrl 广播已重新注册，等待车机 ctrl 邀请")
@@ -537,8 +537,7 @@ internal class CarWifiJoiner<N : Any, T : Any>(
                 appendLog("WIFI: 系统当前已连着 \"$currentSsid\"——直接绑定现有连接（保存网络自动连上的近路）")
                 // bindCurrentWifi 异步回调：短等绑定完成（回调很快，系统已在网）
                 if (bindExistingCarWifi(connector, wifi.ssid, sleepFn = sleepFn, isCancelled = isCancelled) != null) {
-                    boundCarSsid = wifi.ssid
-                    ui.phase(t(R.string.sc_joined))
+                    markProjectionJoined(wifi.ssid)
                     reannounce(wifi.ssid, true, connector.currentNetwork)
                     appendLog(">>> WiFi 已绑定现有 \"$currentSsid\" 连接，ctrl 广播已重新注册")
                     return CarWifiLink.JoinResult.Joined(connector.currentNetwork!!)
@@ -764,6 +763,75 @@ internal class CarWifiJoiner<N : Any, T : Any>(
             return false
         }
         return true
+    }
+
+    /** 显示专属网络已就绪。@param ssid 绑定成功的车机热点。@return 无返回值。 */
+    private fun markProjectionJoined(ssid: String) {
+        boundCarSsid = ssid
+        ui.phase(t(R.string.sc_joined))
+    }
+
+    /**
+     * 处理已成功加入的专属网络在发现期间丢失，不接管系统 Wi-Fi，也不回退到命令行入网。
+     * @param lease 发现开始时记录的请求归属。
+     * @param wifi 本轮接收端实际提供的完整热点配置。
+     * @param isCancelled 交接不再属于当前轮次或目标时返回 true。
+     * @param sleepFn 可取消的毫秒等待。
+     * @param awaitLatchFn 用本轮作用域等待对话框和系统网络回调。
+     * @return 恢复的专属网络快照，失败时为 null。成功后调用方必须用该快照重新发现。
+     */
+    fun recoverDiscovery(
+        lease: WifiDiscoveryLease,
+        wifi: Iap2SenderSession.WifiConfiguration,
+        isCancelled: () -> Boolean,
+        sleepFn: (Long) -> Boolean,
+        awaitLatchFn: (CountDownLatch, Long) -> Boolean,
+    ): WifiDiscoveryLease? {
+        val connector = wifiConnector ?: return null
+        if (preferredInternetNetwork() != CarWifiInternetPreference.PHONE || isCancelled()) return null
+        val restored =
+            lease.recover(
+                ssid = wifi.ssid,
+                cancelled = isCancelled,
+                sleep = sleepFn,
+                confirm = { expired ->
+                    askWifiJoinChoice(
+                        CarWifiDialogPrompt(
+                            title = t(R.string.sc_hotspot_lost, wifi.ssid),
+                            message = t(R.string.sc_discovery_wifi_retry),
+                            positive = t(R.string.sc_retry),
+                            negative = t(R.string.sc_cancel),
+                        ),
+                        isCancelled = expired,
+                        awaitLatch = awaitLatchFn,
+                    ) == true
+                },
+                retry = {
+                    synchronized(wifiBindLock) {
+                        if (isCancelled() || !lease.ownsRequest()) return@synchronized null
+                        if (!lease.retireIfLost()) return@synchronized lease.renewed()
+                        appendLog("WIFI: 用户确认仅重试一次投屏专属网络，不切换系统上网网络")
+                        val joined =
+                            connector.joinCarPlayNetwork(
+                                ssid = wifi.ssid,
+                                passphrase = wifi.passphrase,
+                                securityType = wifi.securityType,
+                                timeoutMillis = WifiCarPlayConnector.FIRST_WINDOW_MS,
+                                isCancelled = isCancelled,
+                                awaitLatch = awaitLatchFn,
+                            ) as? CarWifiLink.JoinResult.Joined ?: return@synchronized null
+                        joined.lease
+                    }
+                },
+            ) ?: return null
+        return synchronized(wifiBindLock) {
+            if (isCancelled() || !restored.isPrivateFor(wifi.ssid) || connector.currentNetwork == null || restored.interrupted()) {
+                restored.retireIfLost()
+                return@synchronized null
+            }
+            markProjectionJoined(wifi.ssid)
+            restored
+        }
     }
 
     /** 静默路径与应用专属网络都失败：让用户重试或转手动连接。 */

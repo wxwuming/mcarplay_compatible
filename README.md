@@ -44,6 +44,9 @@ note your settings and save any reports you need first. Uninstalling removes loc
 4. Check that the map updates, music plays through the car speakers, and taps and swipes land where you expect.
    Disconnect before switching display sources.
 
+The disclaimer no longer opens automatically on launch or requires timed acceptance. Read it manually under
+**Settings → Disclaimer**. Risk notices and open-source licenses are retained.
+
 | Display source | What you see | Requirements |
 | --- | --- | --- |
 | **CarWith** | Xiaomi's navigation, media and app interface | Disconnect other CarLife receivers first. Native audio needs no separate screen capture permission. Older CarWith versions without a public entry point may require starting a native session manually. |

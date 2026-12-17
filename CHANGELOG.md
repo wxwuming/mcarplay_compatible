@@ -2,6 +2,32 @@
 
 Release notes are listed newest first. English is followed by Simplified Chinese.
 Test releases are experimental and do not establish real-vehicle compatibility.
+Entries before v1.0.0 preserve upstream history; they are not releases published by wxwuming/mcarplay_compatible.
+v1.0.0 is the first release of this independently maintained fork.
+v1.0.0 之前的版本条目仅保留上游项目的发行记录，并非本仓库发布；v1.0.0 是本仓库首次独立发行。
+
+## [v1.0.0] - 2026-12-17
+
+> First release published by wxwuming/mcarplay_compatible; earlier entries below describe upstream code, not this fork's releases.
+> The app remains experimental; the version number does not establish broad phone, receiver or vehicle compatibility.
+> 这是 wxwuming/mcarplay_compatible 的首次独立发行；下方旧版本条目记录的是上游项目，不是本仓库的历史发行版。
+> 应用仍属实验性项目；版本号不代表已验证广泛的手机、接收端或车型兼容性。
+
+### English
+- **Screen handoff and CarWith output:** made screen-stream release and return recovery safe across interleaved receiver ownership events; native CarWith keeps its source, audio and control session while the CarPlay screen stream is released. The experiment remains opt-in and Pause is the default.
+- **Connection recovery:** improved Bluetooth reconnect handling and recovery when the projection-only Wi-Fi link is lost during receiver discovery. The app does not switch the phone's default network to the car hotspot.
+- **Independent maintenance:** the updater checks this repository's releases. The Chinese README is now the default homepage, the English guide is separate, and the startup safety notice is dismissible without a countdown or acceptance gate.
+- **Validation:** JDK 21; `spotlessCheck`, `assembleStandardDebug`, `lintStandardDebug`, standard JVM tests **2,396/2,396**, and filtered remote JVM tests **114/114** passed. Lint reports 0 errors and 75 warnings. The local APK is debug-signed, not a release artifact.
+- **Device evidence and limits:** On 2026-12-17, the owner reported successful MBUX handoff and return with a Redmi K80 Pro (`24122RKC7C`, Android 17; full HyperOS build unknown), CarWith `4.0.23-20261016`, Xiaomi CarLife `8.8.5 (274)`, and Mercedes-Benz MBUX `MB_D-M2-6 / 5.0.0 / 320.17.8`. The successful report used the custom dashboard source and recorded zero native CarWith video frames. Native CarWith has code regression coverage but no vehicle result; no broader device compatibility is claimed.
+
+### 简体中文
+- **主屏交接与 CarWith 输出：** 修复车机资源交接事件交错时屏幕流释放/归还的状态处理；CarWith 原生源交接期间保留源会话、音频和控制，只释放 CarPlay 屏幕流。该实验仍需显式启用，默认策略为暂停。
+- **连接恢复：** 改进蓝牙回连，以及查找接收端期间投屏专用 Wi-Fi 断开后的恢复；不会把车机热点切换为手机默认网络。
+- **独立维护：** 应用内更新只检查本仓库发行版。README 默认显示中文，英文说明独立保存；启动时显示可直接关闭的安全说明，不设倒计时或强制接受。
+- **验证：** JDK 21；`spotlessCheck`、`assembleStandardDebug`、`lintStandardDebug`、standard JVM 测试 **2,396/2,396**、过滤后的 remote JVM 测试 **114/114** 全部通过。lint 为 0 个错误、75 条警告。本地 APK 使用调试签名，不是正式发行包。
+- **设备证据与限制：** 2026-12-17，车主报告 Redmi K80 Pro（`24122RKC7C`、Android 17；HyperOS 完整版本未知）、CarWith `4.0.23-20261016`、小米 CarLife `8.8.5 (274)` 与奔驰 MBUX `MB_D-M2-6 / 5.0.0 / 320.17.8` 的交接与归还在自绘 dashboard 源下成功。该报告记录的原生 CarWith 视频帧为零。CarWith 原生源只有代码回归覆盖，尚无实车结果；不据此宣称更广泛的设备兼容。
+
+Full changes / 完整变更: [fork baseline...v1.0.0](https://github.com/wxwuming/mcarplay_compatible/compare/a9faadf9c3f0745e0c98c271006878ad3456df0d...v1.0.0)
 
 ## [v0.1.8] - 2026-12-05
 

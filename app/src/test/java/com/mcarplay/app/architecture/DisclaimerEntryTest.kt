@@ -16,9 +16,18 @@ class DisclaimerEntryTest {
         assertEquals(3, Regex("\\bshowDisclaimer\\s*\\(").findAll(activity).count())
         assertTrue(activity.contains("findViewById<LinearLayout>(R.id.btnDisclaimer).setOnClickListener { showDisclaimer() }"))
         assertTrue(activity.contains("if (savedInstanceState == null) { showDisclaimer(afterDismiss = ::maybeShowWhatsNew) }"))
-        assertTrue(activity.contains("afterDismiss?.invoke()"))
+        assertTrue(activity.contains("if (!suppressDisclaimerAfterDismiss && !isFinishing && !isDestroyed) afterDismiss?.invoke()"))
         assertTrue(activity.contains("else { maybeShowWhatsNew() }"))
         assertFalse(activity.contains("DisclaimerPrefs"))
+    }
+
+    /** Activity 销毁时声明清理不触发安装更新提示，无入参和返回值。 */
+    @Test
+    fun destroyingActivitySuppressesDisclaimerDismissFollowUp() {
+        val activity = SourceTree.scan("MainActivity.kt").code.replace(Regex("\\s+"), " ")
+
+        assertTrue(activity.contains("suppressDisclaimerAfterDismiss = true super.onDestroy()"))
+        assertTrue(activity.contains("if (!suppressDisclaimerAfterDismiss && !isFinishing && !isDestroyed) afterDismiss?.invoke()"))
     }
 
     /** 只读窗口立即可关闭且不读写接受偏好，不引入退出任务或断连回调，无入参和返回值。 */

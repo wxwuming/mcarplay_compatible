@@ -154,8 +154,12 @@ class MainActivity : AppCompatActivity() {
     // 英雄卡实时帧率：1s 轮询对 VideoSender 已发帧计数取差值
     private var lastSentFrames = 0L
 
-    /** 用户手动打开的只读声明；关闭或销毁时清理窗口引用。 */
+    /** 启动或手动打开的只读声明；关闭或销毁时清理窗口引用。 */
     private var activeDisclaimer: androidx.appcompat.app.AlertDialog? = null
+
+    /** Activity 销毁时禁止声明关闭回调继续展示后续窗口。 */
+    private var suppressDisclaimerAfterDismiss = false
+
     private var activeWhatsNew: androidx.appcompat.app.AlertDialog? = null
 
     /** Shizuku 授权结果监听（onDestroy 必须注销，否则跨 Activity 泄漏）。 */
@@ -1158,7 +1162,7 @@ class MainActivity : AppCompatActivity() {
                     activity = this,
                     onDismiss = {
                         activeDisclaimer = null
-                        afterDismiss?.invoke()
+                        if (!suppressDisclaimerAfterDismiss && !isFinishing && !isDestroyed) afterDismiss?.invoke()
                     },
                 )
     }
@@ -2503,7 +2507,12 @@ class MainActivity : AppCompatActivity() {
         SessionController.onMainUiStopped()
     }
 
+    /**
+     * 在清理声明前抑制后续弹窗回调，再释放界面监听与窗口。
+     * @return 无；完成当前 Activity 的资源收尾。
+     */
     override fun onDestroy() {
+        suppressDisclaimerAfterDismiss = true
         super.onDestroy()
         receiverDetectionDialog?.dismiss()
         // 声明窗口随宿主销毁；下次新启动仍会显示。

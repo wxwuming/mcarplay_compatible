@@ -11,12 +11,12 @@ plugins {
  *
  * `versionCode` 由 `versionName` **推导**而不是手填两处——两者不同步是更新失效的
  * 经典原因（系统只看 versionCode，填小了用户装不上新包，且不会有任何提示）。
- * 0.x 表示实验性阶段；发布前只需改这一行。
+ * 版本号由维护者发行决定；1.0.0 不代表已经验证所有原生 CarWith 接收端或普遍车型兼容。
  *
  * Optional signed build suffix: -Pmcarplay.buildNumber=N.
  * Tagged releases use the base version; update it before publishing a new tag.
  */
-val appVersionName = "0.1.8"
+val appVersionName = "1.0.0"
 // 可覆盖安装的 remote 诊断包；兼容第一版诊断包的构建参数。
 val diagnosticsBuild =
     providers

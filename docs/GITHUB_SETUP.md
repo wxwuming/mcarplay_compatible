@@ -1,16 +1,16 @@
 # Pull requests and manual APK releases / PR 与手动发布
 
-[English README](../README.md) | [中文说明](../README.zh-CN.md)
+[English README](../README.en.md) | [中文说明](../README.md)
 
 ## Contribute / 提交改动
 
 The maintenance repository is [wxwuming/mcarplay_compatible](https://github.com/wxwuming/mcarplay_compatible).
 Its `main` branch requires pull requests, including for administrators. Push a topic branch to `origin`,
-run the [local checks](../README.md#build-locally), then open a PR targeting `main` and use **Squash and merge**.
+run the [local checks](../README.en.md#build-locally), then open a PR targeting `main` and use **Squash and merge**.
 Include the test results in the PR. There are no GitHub Actions workflows for builds, tests or releases.
 
 维护仓库为 [wxwuming/mcarplay_compatible](https://github.com/wxwuming/mcarplay_compatible)。
-`main` 仅接受 PR，管理员也不能直接推送。请将工作分支推送到 `origin`，执行[本地检查](../README.zh-CN.md#本地构建)，
+`main` 仅接受 PR，管理员也不能直接推送。请将工作分支推送到 `origin`，执行[本地检查](../README.md#本地构建)，
 在 PR 中写明测试结果，目标选 `main`，使用 **Squash and merge**。仓库不再通过 GitHub Actions 构建、测试或发版。
 
 ```bash

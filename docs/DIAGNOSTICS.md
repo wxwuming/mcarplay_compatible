@@ -1,6 +1,6 @@
 # Connection Diagnostics
 
-[English README](../README.md) | [中文说明](../README.zh-CN.md)
+[English README](../README.en.md) | [中文说明](../README.md)
 
 Standard builds and all release builds export redacted reports. The explicitly
 disclosed `remote/debug` diagnostic export described below is unredacted.
@@ -27,6 +27,12 @@ unknown instead of treating "no notification seen" as "CarWith never started".
 The log switch controls display, not file diagnostics. Clearing the UI console
 does not erase report history. Long-pressing the log export icon includes larger,
 still-redacted recent runtime history.
+
+For a freeze after leaving the vehicle's camera view, use the
+[parked screen-return capture steps (Chinese)](SCREEN-RETURN-DIAGNOSTICS.md).
+Keep one display source and the default Pause policy, and report the actual camera
+exit time separately from an automatic return or a single manual CarPlay selection.
+Do not drive or repeatedly select reverse to obtain logs.
 
 ## Contents and retention
 
@@ -82,7 +88,7 @@ still-redacted recent runtime history.
 - Source H.264 frames, video transport writes, native PCM chunks and sent audio
   packets are separate evidence. Writes do not prove receiver display or sound.
 - `SCREEN_OUTPUT` events and the snapshot field `screenSuspended` distinguish an
-  intentional main-screen pause from transport stalling. While the head unit owns
+  intentional main-screen pause from transport stalling. Normally, while the head unit owns
   the screen, the report states that video is suspended instead of warning that no
   new frame was written. Only a successful frame write by the current sender with
   the screen back on the phone clears the pause. Decoder configuration, an IDR
@@ -90,14 +96,40 @@ still-redacted recent runtime history.
   receiver display confirmation. Normally the screen socket and keepAlive stay
   active; the opt-in dashboard borrow experiment releases that stream and retains
   the session and audio until the receiver explicitly returns the screen.
-- `COMPAT: 借屏释放实验` reports the saved switch (`enabled`), dashboard selection,
-  profile, return policy and the resulting `active` flag for this connection. An
-  active experiment is not proof of a teardown: look for `已确认借屏并释放主屏流`.
+- `COMPAT: 借屏视频实验` reports the saved mode (`pause`, `continue`, `release`), dashboard selection,
+  profile, return policy and eligibility (`continue`, `release`) for this connection.
+  The two experiments are mutually exclusive; older reports use `COMPAT: 借屏释放实验`.
+  Eligibility is not evidence of output or teardown: look for actual video-write counts or
+  `已确认主屏让出并释放主屏流`. `借屏持续送帧已放行` means the current, already-started sender
+  admitted a frame during an eligible loan, not that its write completed or the receiver hid it.
+  Continuing output is not a pause and still receives blocked-write health monitoring.
+  `handoffTicket` in `EVENT: 主屏输入` state snapshots distinguishes an ordinary runtime TAKE or an eligible
+  high-constraint BORROW from the separate `borrowTicket` used only by the continue experiment. Neither ticket
+  proves that the screen stream was released; confirm the correlated `SCREEN: 已确认主屏让出并释放主屏流` log.
+  Explicit return still waits for an IDR and refreshes configuration; no return is inferred.
   `EVENT: 主屏事件` numbers `changeModes` and `requestUI` together on each event
   channel and distinguishes dispatched events from stale or stopped attempts.
   The resource declaration reason includes the last main-screen `transferType`
   (1 take, 2 untake, 3 borrow, 4 unborrow), not the receiver's `borrowID` or reason.
   Dispatch and an RTSP 200 each precede any receiver-side display confirmation.
+- `EVENT: 主屏输入` and `EVENT: 主屏事件` pair every screen command's input and
+  routing result by the same sequence. `attempt` reuses the timeline ID;
+  `uptimeMs` is the business callback's monotonic uptime, not wall time or elapsed
+  connection duration. They include the selected source, channel-install/current
+  connection generations, and observed before/after ownership, permanent ownership,
+  borrow-ticket presence and pending rebuild state. Queued declaration reasons
+  carry `screenEvent` / `attempt` through coalescing or stale-action rejection.
+  Dispatched means routed/queued, not acknowledged or displayed. A handler failure
+  retains the input and records only the exception type for these commands.
+  `modesChanged` responses/failures also include `declaredResources`, the exact
+  resource snapshot encoded in that request, and its target connection generation.
+  Input summaries whitelist protocol fields: IDs for loans are opaque even when
+  numeric, strings/data carry lengths, malformed containers carry type/count,
+  unknown keys are counted but not printed, and at most eight resource/app-state
+  entries are expanded with an explicit omitted count. First-command diagnostics
+  reuse this summary. The new observations do not request control, alter media or
+  add polling; output failures do not suppress routing. Local logging still has
+  I/O overhead. Use the existing media samples to check writes separately.
 - Audio teardown attribution keeps the measured interval after audio start. Durations
   below 10 s are written in milliseconds rather than rounded to `0s`, and a teardown is
   called the observed ~10 s link-watchdog shape only within an 8–12 s window; shorter
@@ -373,9 +405,13 @@ A missing END may mean an active session, abrupt termination or truncated record
 No exit records does not prove no previous exit. Do not attribute an old low-memory
 record to a later reset without matching timestamps and receiver-side evidence.
 Local car Wi-Fi without Internet validation is not by itself a connection failure.
-At the first transmitted video frame, `NETWORK: default-route transport=… validated=… preference=… matches=…`
-samples Android's default Internet route independently of the projection binding.
-It contains no SSID, BSSID, IP or device ID. `matches=unknown` means the default
+`NETWORK: default-route transport=… validated=… preference=… matches=…` samples Android's
+default Internet route independently of the projection binding. `stage=discovery` marks the
+start of wireless discovery (including a restart), and `stage=discovery-lost` marks the first
+interruption detected before pairing. The first transmitted frame has a separate sample.
+An invitation arriving after `WIFI_LOST` does not prove that the private network returned.
+Check for a fresh binding and restarted discovery, not just the network at report export.
+The default-route line contains no SSID, BSSID, IP or device ID. `matches=unknown` means the default
 route cannot be confidently identified (for example redacted Wi-Fi identity or a VPN).
 Validation may change after this snapshot; the connected homepage refreshes advisory notices
 while visible. In phone mode, `NETWORK: phone-private-join-failed systemOnCar=true`

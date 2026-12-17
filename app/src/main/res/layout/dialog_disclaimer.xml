@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 免责声明弹窗：标题固定 → 正文可滚动 → 底部按钮固定。
+<!-- 可在启动及设置中查看的只读免责声明：标题固定 → 正文可滚动 → 底部关闭按钮固定。
      视觉与「选择目标车机」弹窗一致（bg_dialog_panel / M3 深色令牌 / 胶囊按钮）。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -24,7 +24,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="@string/lay_disclaimer_intro"
         android:textColor="@color/m3_on_var"
         android:textSize="11.5sp" />
 
@@ -46,47 +45,15 @@
             android:paddingEnd="4dp" />
     </ScrollView>
 
-    <!-- 阻止接受的原因（倒计时 / 未滑到底）；可接受时隐藏 -->
     <TextView
-        android:id="@+id/disclaimerBlockHint"
+        android:id="@+id/btnDisclaimerClose"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="center"
-        android:textColor="@color/m3_amber"
-        android:textSize="11.5sp"
-        android:visibility="gone" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="44dp"
         android:layout_marginTop="10dp"
-        android:orientation="horizontal">
-
-        <!-- 放弃使用：不受倒计时/滚动约束（拒绝不应被阻拦） -->
-        <TextView
-            android:id="@+id/btnDecline"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tbtn"
-            android:gravity="center"
-            android:text="@string/lay_decline"
-            android:textColor="@color/m3_on_var"
-            android:textSize="13.5sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnAccept"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_marginStart="10dp"
-            android:layout_weight="1.4"
-            android:background="@drawable/bg_cta_fill"
-            android:enabled="false"
-            android:gravity="center"
-            android:textColor="@color/disclaimer_accept_text"
-            android:textSize="13.5sp"
-            android:textStyle="bold" />
-    </LinearLayout>
+        android:background="@drawable/bg_cta_fill"
+        android:gravity="center"
+        android:text="@string/action_close"
+        android:textColor="@color/m3_on_primary"
+        android:textSize="13.5sp"
+        android:textStyle="bold" />
 </LinearLayout>

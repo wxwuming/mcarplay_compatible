@@ -90,5 +90,5 @@
     <string name="blocker_session_setup">Paired, but SETUP has not been accepted</string>
     <string name="blocker_record">SETUP accepted; waiting for RECORD to activate the session</string>
     <string name="blocker_carwith_frame">Session active; waiting for the first CarWith frame</string>
-    <string name="language_note">Logs and diagnostic reports stay in Chinese so developers can compare them.</string>
+    <string name="language_note">Logs and diagnostic reports stay in Chinese so the maintainer of this fork can compare them.</string>
 </resources>

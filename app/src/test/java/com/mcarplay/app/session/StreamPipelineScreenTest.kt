@@ -35,6 +35,28 @@ class StreamPipelineScreenTest {
     private val hooks = RecordingScreenHooks()
     private val session = pipeline.newFormalSession(Application())
 
+    /** 当前发送端才能读取计划中的后台送帧许可，退役回调不能借用新发送端的许可，无返回值。 */
+    @Test
+    @Suppress("UNCHECKED_CAST")
+    fun backgroundPermissionBelongsOnlyToThePublishedSender() {
+        var permissionCalls = 0
+        val configured =
+            plan(hooks, continueBorrow = {
+                permissionCalls++
+                true
+            })
+        val stale = pipeline.newScreenSender(configured, unreachableStream())
+        val active = pipeline.newScreenSender(configured, unreachableStream())
+        val permission = VideoSender::class.java.getDeclaredField("continueScreenBorrow").apply { isAccessible = true }
+        pipeline.sender = active
+        assertFalse((permission.get(stale) as () -> Boolean).invoke())
+        assertEquals(0, permissionCalls)
+        assertTrue((permission.get(active) as () -> Boolean).invoke())
+        pipeline.sender = null
+        assertFalse((permission.get(active) as () -> Boolean).invoke())
+        assertEquals(1, permissionCalls)
+    }
+
     @Test
     fun senderSlotReadsAndWritesThroughComponent() {
         assertNull(pipeline.sender)

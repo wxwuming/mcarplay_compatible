@@ -38,7 +38,7 @@
     <string name="ma_background_title">Allow \"Display pop-up windows while running in the background\"</string>
     <string name="ma_background_body">When the CarPlay session starts, mcarplay is usually behind the system Wi-Fi settings and has to open CarWith from the background. Without this permission Xiaomi silently blocks it and the car shows no picture.\n\nAllow \"Display pop-up windows while running in the background\" on the permissions page, then come back and tap Connect again.</string>
     <string name="ma_battery_title">Locking will disconnect: turn off battery optimization</string>
-    <string name="ma_battery_body">mcarplay is not exempt from battery optimization. On a tested Xiaomi phone the system froze mcarplay and cut its network about 9 seconds after locking, and the car left CarPlay.\n\nOn the page that opens, set \"Battery saver\" to \"No restrictions\" (on other phones choose \"Allow\"), then come back and tap Connect again.</string>
+    <string name="ma_battery_body">mcarplay is not exempt from battery optimization. Some Xiaomi systems may restrict the app or its network after the screen locks, which can interrupt CarPlay; behavior varies by device.\n\nOn the page that opens, set \"Battery saver\" to \"No restrictions\" (on other phones choose the equivalent background-running option), then come back and tap Connect again.</string>
     <string name="ma_detection_not_started">Detection did not start: check the target device and connection state, then retry</string>
     <string name="ma_stop_first">Stop the current connection or CarWith self-test first</string>
     <string name="ma_retry_not_allowed">Bluetooth cannot be retried at this stage; keep waiting or detect again</string>
@@ -129,7 +129,7 @@
     <string name="ma_scope_current">Only logs since the app last started. Long-press the export button for earlier history.</string>
     <string name="ma_scope_all">Includes the last two log segments (up to about 4 MB); older records may have rolled over.</string>
     <string name="ma_export_done_title">Redacted diagnostic report exported</string>
-    <string name="ma_export_done_body">File:\n%1$s\n\nReport ID: %2$s\nSize: %3$s\n%4$s\n\nCommon sensitive fields are redacted automatically; still check before sharing. Please also describe the steps, the time of the problem, the receiver model and any on-screen messages.\n\nFind it under Files → Downloads → mcarplay, or share it directly with the developer.</string>
+    <string name="ma_export_done_body">File:\n%1$s\n\nReport ID: %2$s\nSize: %3$s\n%4$s\n\nCommon sensitive fields are redacted automatically; still check before sharing. Please also describe the steps, the time of the problem, the receiver model and any on-screen messages.\n\nFind it under Files → Downloads → mcarplay, or share it with the maintainer of this fork.</string>
     <string name="ma_open_file">Open file</string>
     <string name="ma_open_folder">Open folder</string>
     <string name="ma_share_file">Share file</string>

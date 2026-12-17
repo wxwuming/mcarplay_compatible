@@ -1,10 +1,11 @@
+/** 集中维护启动和手动查看的中英文安全与许可声明正文，不记录用户接受状态。 */
 package com.mcarplay.app.legal
 
 import com.mcarplay.app.i18n.AppLanguage
 
 /**
  * 免责声明正文（中英两版字面量集中在代码里，便于与版本号一起审阅改动；
- * 改任一版都要同步另一版并把 [DisclaimerPrefs.CURRENT_VERSION] +1）。
+ * 改任一版都要同步另一版并把 [CURRENT_VERSION] +1；版本仅供展示）。
  *
  * 写作要点：
  * - **先讲范围与风险，再讲法律条款**——用户最需要知道的是「这东西测过什么、
@@ -19,21 +20,39 @@ import com.mcarplay.app.i18n.AppLanguage
  * 那些符号会原样显示。分节标题由 UI 单独加粗。
  */
 internal object DisclaimerContent {
+    /** 只读文案版本；v6 标明个人兼容性分支的维护者、来源与最新实测范围。 */
+    const val CURRENT_VERSION = 6
+
+    /**
+     * 选择与应用界面语言一致的完整分节正文。
+     * @param language 当前界面语言。
+     * @return 中文或英文的声明分节列表。
+     */
     fun sectionsFor(language: AppLanguage.Language): List<Section> = if (language == AppLanguage.Language.EN) sectionsEn else sections
 
-    /** 分节：标题加粗显示，正文常规。 */
+    /**
+     * 分节：标题加粗显示，正文常规。
+     * @constructor 保存一节完整声明，不改变排版或显示状态。
+     * @param title 分节标题。
+     * @param body 分节正文。
+     */
     data class Section(
+        /** 分节标题，按当前界面语言展示。 */
         val title: String,
+        /** 分节正文，不含 Markdown 标记。 */
         val body: String,
     )
 
+    /** 中文版，保留测试边界、驾驶风险、系统权限及开源条款。 */
     val sections: List<Section> =
         listOf(
             Section(
                 title = "这是什么",
                 body =
-                    "mcarplay 是一个非官方的实验性项目：把小米 CarWith 的原生视频、声音和触控" +
-                        "桥接到无线 CarPlay 接收端，显示的界面由 CarWith 提供。\n\n" +
+                    "这是由 wxwuming 维护的个人兼容性分支。维护者独立开发并验证本分支的兼容性修改；" +
+                        "项目基于 wangxso/mcarplay，并沿用 CarDeck 上游代码与 MIT 许可，完整来源和版权见应用仓库。\n\n" +
+                        "mcarplay 是非官方实验性软件：把小米 CarWith 的原生视频、声音和触控桥接到无线 CarPlay 接收端，" +
+                        "显示的界面由 CarWith 提供。\n\n" +
                         "本项目与 Apple Inc.、小米及任何汽车厂商均无关联，未获得任何授权或认证，" +
                         "也不是 MFi 认证产品。「CarPlay」「AirPlay」是 Apple Inc. 的商标，" +
                         "此处仅用于说明兼容目标，不表示任何关联或背书。",
@@ -44,13 +63,14 @@ internal object DisclaimerContent {
                     "当前为开发测试版本，功能、界面与协议实现都可能随时变更，可能存在未发现的" +
                         "缺陷。不承诺任何稳定性、兼容性或可用性。\n\n" +
                         "本轮 CarWith 桥接测试组合：\n" +
-                        "· 手机：小米 17 Pro Max / HyperOS OS4.0.4.0.XPBCNXM\n" +
-                        "· 组件：CarWith 4.0.20 / 小米 CarLife 8.8.4\n" +
-                        "· 接收端：PA2353 Android 14 平板 / DiPlay 0.2.21\n\n" +
-                        "已验证视频、触控和音乐播放；导航提示、暂停恢复、长时间稳定性和真实车机" +
-                        "仍待验收。\n\n" +
-                        "其他手机、其他 Android 版本、其他车型均未验证，可能完全无法工作，" +
-                        "也可能出现画面异常、触摸错位或反复断连。\n\n" +
+                        "· 手机：Redmi K80 Pro（24122RKC7C）/ Android 17；HyperOS 完整版本未知\n" +
+                        "· 组件：CarWith 4.0.23-20261016 / 小米 CarLife 8.8.5 (274)\n" +
+                        "· 接收端：奔驰 MBUX（MB_D-M2-6 / 5.0.0 / 320.17.8，1748×720）\n\n" +
+                        "本分支调试报告确认自绘车机 UI 的 CarPlay 连接、屏幕交接释放与归还恢复；" +
+                        "该报告的画面源是 dashboard，不能作为 CarWith 原生视频源验证，也不证明车机实际显示、声音或触控结果。\n\n" +
+                        "CarWith 原生视频源仍需在这组设备上实车测试。\n\n" +
+                        "其他手机、Android/HyperOS 版本、车型和车机固件均未验证，可能无法工作，" +
+                        "也可能出现画面异常、触摸错位或反复断连；不能据此推断普遍兼容。\n\n" +
                         "「应用横屏」功能需要 Android 14 及以上系统；Android 13 及更早机型" +
                         "该功能不可用（设置面板会提示不支持）。",
             ),
@@ -92,7 +112,7 @@ internal object DisclaimerContent {
                         "中断、数据丢失、设备异常、车辆系统异常，以及因驾驶中操作或分心导致的" +
                         "事故与损失。\n\n" +
                         "你是否使用本应用、如何配置与操作、以及在何种场景下使用，完全由你自行" +
-                        "判断并自行承担风险。若你不同意上述任何一条，请点击「放弃使用」并卸载" +
+                        "判断并自行承担风险。若你不同意上述任何一条，请停止使用并卸载" +
                         "本应用。",
             ),
             Section(
@@ -111,8 +131,11 @@ internal object DisclaimerContent {
             Section(
                 title = "What this is",
                 body =
-                    "mcarplay is an unofficial, experimental project: it bridges the native video, sound and touch of " +
-                        "Xiaomi CarWith to a wireless CarPlay receiver, and the interface you see is provided by CarWith.\n\n" +
+                    "This personal compatibility fork is maintained by wxwuming, who independently develops and tests " +
+                        "the changes in this branch. It is based on wangxso/mcarplay and retains upstream CarDeck code " +
+                        "under the MIT license; see the repository for full source and copyright notices.\n\n" +
+                        "mcarplay is unofficial experimental software that bridges the native video, sound and touch of " +
+                        "Xiaomi CarWith to a wireless CarPlay receiver; the interface is provided by CarWith.\n\n" +
                         "This project is not affiliated with Apple Inc., Xiaomi or any car maker, has no authorization or " +
                         "certification from them, and is not an MFi-certified product. \"CarPlay\" and \"AirPlay\" are " +
                         "trademarks of Apple Inc., used here only to describe the compatibility target; no affiliation or " +
@@ -124,13 +147,16 @@ internal object DisclaimerContent {
                     "This is a development test build. Features, interface and protocol implementation may change at any " +
                         "time, and there may be undiscovered defects. No stability, compatibility or availability is promised.\n\n" +
                         "CarWith bridge combination tested in this round:\n" +
-                        "· Phone: Xiaomi 17 Pro Max / HyperOS OS4.0.4.0.XPBCNXM\n" +
-                        "· Components: CarWith 4.0.20 / Xiaomi CarLife 8.8.4\n" +
-                        "· Receiver: PA2353 Android 14 tablet / DiPlay 0.2.21\n\n" +
-                        "Video, touch and music playback have been verified; navigation prompts, pause and resume, long-run " +
-                        "stability and real head units still need acceptance testing.\n\n" +
-                        "Other phones, other Android versions and other car models are unverified. They may not work at all, " +
-                        "or may show picture problems, misplaced touches or repeated disconnects.\n\n" +
+                        "· Phone: Redmi K80 Pro (24122RKC7C) / Android 17; full HyperOS build unknown\n" +
+                        "· Components: CarWith 4.0.23-20261016 / Xiaomi CarLife 8.8.5 (274)\n" +
+                        "· Receiver: Mercedes-Benz MBUX (MB_D-M2-6 / 5.0.0 / 320.17.8, 1748×720)\n\n" +
+                        "This fork's debug report confirms a CarPlay connection and screen handoff/recovery with the custom " +
+                        "dashboard source. The report used dashboard video, not native CarWith video, and does not prove " +
+                        "what the receiver displayed, audible playback or touch behavior. The native CarWith video path still " +
+                        "needs an in-car test on this setup.\n\n" +
+                        "Other phones, Android/HyperOS versions, vehicles and receiver firmware are unverified and may not " +
+                        "work, or may show picture problems, misplaced touches or repeated disconnects. Do not infer " +
+                        "general compatibility from this one setup.\n\n" +
                         "Landscape apps requires Android 14 or later; on Android 13 and earlier it is unavailable (the settings " +
                         "panel says it is unsupported).",
             ),
@@ -177,13 +203,14 @@ internal object DisclaimerContent {
                         "system faults, and accidents or losses caused by operating the phone or being distracted while " +
                         "driving.\n\n" +
                         "Whether you use this app, how you configure and operate it, and in which situations, is entirely your " +
-                        "own decision and at your own risk. If you do not agree with any of the above, tap Don't use and " +
+                        "own decision and at your own risk. If you do not agree with any of the above, stop using and " +
                         "uninstall the app.",
             ),
             Section(
                 title = "Open source and feedback",
                 body =
-                    "This is a personal experimental project, open source under the MIT license. Feedback is welcome, but " +
+                    "This is an experimental compatibility fork maintained by wxwuming, open source under the MIT license. " +
+                        "Feedback is welcome, but " +
                         "no fix timeline is promised. Because it involves protocol implementation and differences between " +
                         "third-party ROMs, some problems may not be solvable.\n\n" +
                         "The full terms (unofficial status, trademark ownership, safety warnings, tested scope) are in " +

@@ -90,5 +90,5 @@
     <string name="blocker_session_setup">配对已完成，SETUP 尚未被接受</string>
     <string name="blocker_record">SETUP 已接受，等待 RECORD 激活会话</string>
     <string name="blocker_carwith_frame">会话已激活，等待 CarWith 首帧</string>
-    <string name="language_note">日志和诊断报告保持中文，便于开发者对照。</string>
+    <string name="language_note">日志和诊断报告保持中文，便于本分支维护者对照。</string>
 </resources>

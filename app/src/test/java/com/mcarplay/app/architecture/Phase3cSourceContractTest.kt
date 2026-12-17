@@ -1,3 +1,4 @@
+/** 检查真实轮次作用域接线与保留的客户端身份门禁，不接受注释中的伪实现。 */
 package com.mcarplay.app.architecture
 
 import org.junit.Assert.assertEquals
@@ -181,6 +182,7 @@ class Phase3cSourceContractTest {
         assertFalse("pending observation 卫生不能折进当前轮 scope", activeObservation.contains("scope.isActive"))
     }
 
+    /** 钉住既有 client 归属检查和借屏视频许可新增的同轮检查，无返回值。 */
     @Test
     fun clientIdentityChecksRemainForPhase4() {
         val code = controllerCode.replace(Regex("""\s+"""), " ")
@@ -201,7 +203,7 @@ class Phase3cSourceContractTest {
         val planFactoryIdentityChecks = Regex("""port\.isCurrentClient\(\)""").findAll(planFactoryCode).count()
         val mediaStartupIdentityChecks = Regex("""port\.isCurrentClient\(client\)""").findAll(mediaStartupCode).count()
         assertEquals("SessionController 保留 9 处 client 身份检查", 9, identityChecks)
-        assertEquals("AttemptScreenPlanFactory 承接 2 处 client 身份检查（含 port.isCurrentClient 委托）", 2, planFactoryIdentityChecks)
+        assertEquals("AttemptScreenPlanFactory 原有 2 处加借屏持续送帧 1 处 client 身份检查", 3, planFactoryIdentityChecks)
         assertEquals("AttemptMediaStartup 承接 1 处 client 身份检查（含 port.isCurrentClient(client) 委托）", 1, mediaStartupIdentityChecks)
         assertEquals("仪表盘在发布前和编码器启动后都必须检查会话归属", 2, Regex(Regex.escape(dashboardGuard)).findAll(code).count())
     }

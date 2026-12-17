@@ -1,9 +1,14 @@
+/** 验证资源仲裁的初始归属、运行期借用/归还、约束与诊断说明。 */
 package com.mcarplay.app.airplay
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+/** 用于验证协议数值小数不会被整数转换意外识别为有效操作的偏移值。 */
+private const val FRACTIONAL_PROTOCOL_OFFSET = 0.9
 
 /** 帕萨特 2025（VW4211）2026-11-01 22:45–22:48 三种资源仲裁场景。 */
 class ModeArbiterTest {
@@ -38,7 +43,10 @@ class ModeArbiterTest {
         arbiter.applyInitial(mapOf("resources" to listOf(resource(1, 1, 500, 500), resource(2, 1, 100, 100))))
         assertFalse(arbiter.phoneOwnsScreen)
         assertEquals(mapOf(1L to 2L, 2L to 1L), entities(arbiter))
-        assertFalse(arbiter.onUserRequestedUi().retake)
+        val request = arbiter.onUserRequestedUi()
+        assertFalse(request.retake)
+        assertTrue(request.note, request.note.contains("请求显示 UI"))
+        assertFalse(request.note, request.note.contains("用户点图标"))
         assertTrue(arbiter.phoneOwnsScreen)
         assertEquals(1L, arbiter.resourcesPayload().first()["permanentEntity"])
     }
@@ -69,8 +77,81 @@ class ModeArbiterTest {
         arbiter.onChangeModes(mapOf("resources" to listOf(resource(1, 1, 500, 500))))
         assertFalse(arbiter.phoneOwnsScreen)
         assertEquals(1L, entities(arbiter)[2L])
+        assertTrue(arbiter.screenHandoffTicket != null)
+        assertEquals(null, arbiter.screenBorrowTicket)
         arbiter.onUserRequestedUi()
         assertTrue(arbiter.phoneOwnsScreen)
+        assertEquals(null, arbiter.screenHandoffTicket)
+    }
+
+    /** 普通 TAKE 归还主屏后显式请求 UI 可恢复，不能把主屏交还实验当成高约束借用。 */
+    @Test
+    fun handoffTicketIsClearedByExplicitUntake() {
+        val arbiter = ModeArbiter()
+        arbiter.onChangeModes(mapOf("resources" to listOf(resource(1, 1, 500, 500))))
+        assertTrue(arbiter.screenHandoffTicket != null)
+        assertTrue(arbiter.screenNeedsRebuild)
+
+        arbiter.onChangeModes(mapOf("resources" to listOf(resource(1, ModeArbiter.TRANSFER_UNTAKE.toLong(), 500, 500))))
+
+        assertTrue(arbiter.phoneOwnsScreen)
+        assertEquals(null, arbiter.screenHandoffTicket)
+        assertTrue(arbiter.screenNeedsRebuild)
+    }
+
+    /** 无入参；验证重复合格 BORROW 复用票据，后续低优先级借用清除旧票据，无返回值。 */
+    @Test
+    fun ineligibleBorrowCannotReuseHandoffTicket() {
+        val arbiter = ModeArbiter()
+        arbiter.onChangeModes(ScreenBorrowReplay.request())
+        val ticket = arbiter.screenHandoffTicket
+
+        arbiter.onChangeModes(ScreenBorrowReplay.request())
+        assertTrue(ticket === arbiter.screenHandoffTicket)
+
+        arbiter.onChangeModes(ScreenBorrowReplay.request(priority = ModeArbiter.PRIORITY_NICE_TO_HAVE))
+
+        assertEquals(null, arbiter.screenHandoffTicket)
+        assertEquals(null, arbiter.screenBorrowTicket)
+    }
+
+    /** 无入参；验证小数形式的 transferType、priority、constraint 均不得生成释放票据，无返回值。 */
+    @Test
+    fun fractionalProtocolValuesCannotCreateHandoffTicket() {
+        val requests =
+            listOf(
+                mapOf<String, Number>(
+                    "resourceID" to ModeArbiter.SCREEN,
+                    "transferType" to ModeArbiter.TRANSFER_TAKE + FRACTIONAL_PROTOCOL_OFFSET,
+                    "transferPriority" to ModeArbiter.PRIORITY_USER_INITIATED,
+                    "unborrowConstraint" to ModeArbiter.CONSTRAINT_NEVER,
+                ),
+                mapOf<String, Number>(
+                    "resourceID" to ModeArbiter.SCREEN,
+                    "transferType" to ModeArbiter.TRANSFER_BORROW + FRACTIONAL_PROTOCOL_OFFSET,
+                    "transferPriority" to ModeArbiter.PRIORITY_USER_INITIATED,
+                    "unborrowConstraint" to ModeArbiter.CONSTRAINT_NEVER,
+                ),
+                mapOf<String, Number>(
+                    "resourceID" to ModeArbiter.SCREEN,
+                    "transferType" to ModeArbiter.TRANSFER_BORROW,
+                    "transferPriority" to ModeArbiter.PRIORITY_USER_INITIATED + FRACTIONAL_PROTOCOL_OFFSET,
+                    "unborrowConstraint" to ModeArbiter.CONSTRAINT_NEVER,
+                ),
+                mapOf<String, Number>(
+                    "resourceID" to ModeArbiter.SCREEN,
+                    "transferType" to ModeArbiter.TRANSFER_BORROW,
+                    "transferPriority" to ModeArbiter.PRIORITY_USER_INITIATED,
+                    "unborrowConstraint" to ModeArbiter.CONSTRAINT_NEVER + FRACTIONAL_PROTOCOL_OFFSET,
+                ),
+            )
+
+        for (request in requests) {
+            val arbiter = ModeArbiter()
+            arbiter.onChangeModes(mapOf("resources" to listOf(request)))
+            assertNull(arbiter.screenHandoffTicket)
+            assertNull(arbiter.screenBorrowTicket)
+        }
     }
 
     @Test

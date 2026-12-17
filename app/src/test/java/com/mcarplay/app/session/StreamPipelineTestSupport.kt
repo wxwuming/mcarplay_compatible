@@ -24,6 +24,9 @@ internal class FakeStreamPorts : CarLifeStreamPorts {
     var client: AirPlayClient? = null
     var bridge: CarLifeAudioBridge? = null
 
+    /** 交接等待期间结束的 CarLife 输出对应的诊断轮次。 */
+    val suspendedCarLifeEnds = mutableListOf<String>()
+
     data class Finish(
         val attempt: String,
         val code: DiagnosticCode,
@@ -75,15 +78,31 @@ internal class FakeStreamPorts : CarLifeStreamPorts {
 
     override fun nativeBridge(): CarLifeAudioBridge? = bridge
 
+    /**
+     * 记录交接等待中已结束的 CarLife 源轮次。
+     * @param attempt 结束源对应的诊断轮次。
+     * @return 无；将轮次追加到测试记录中。
+     */
+    override fun onSuspendedCarLifeEnded(attempt: String) {
+        suspendedCarLifeEnds += attempt
+    }
+
     /** 测试里复用同一把监视器，验证恢复闭包确实经端口加锁而不是裸 synchronized(this)。 */
     val controllerLock = Any()
+
+    /** 在线程进入控制器锁之前通知并发回归测试。 */
+    @Volatile
+    var onControllerLockRequest: (() -> Unit)? = null
+
     var lockCalls = 0
 
-    override fun <T> withControllerLock(block: () -> T): T =
-        synchronized(controllerLock) {
+    override fun <T> withControllerLock(block: () -> T): T {
+        onControllerLockRequest?.invoke()
+        return synchronized(controllerLock) {
             lockCalls++
             block()
         }
+    }
 }
 
 /** 2g-1 单测共用的 H.264 样本与 sender/session 构造。 */
@@ -167,6 +186,22 @@ internal object StreamPipelineTestSupport {
         (field.get(sender) as AtomicBoolean).set(value)
     }
 
+    /**
+     * 为屏幕交接测试设置模拟发送端已成功写出的帧数。
+     * @param sender 被修改发送计数的测试发送端。
+     * @param value 用于满足交接准入条件的已发送帧数。
+     * @return 无；仅修改测试发送端的私有帧计数。
+     */
+    fun setFramesSent(
+        sender: VideoSender,
+        value: Long,
+    ) {
+        VideoSender::class.java
+            .getDeclaredField("framesSent")
+            .apply { isAccessible = true }
+            .setLong(sender, value)
+    }
+
     fun setSessionRunning(
         session: CarLifeSession,
         value: Boolean,
@@ -194,12 +229,13 @@ internal object StreamPipelineTestSupport {
         return AirPlayClient(endpoint, log = {})
     }
 
-    /** 用 [hooks] 记录输出，按 [width]、[height] 像素及实时归属 [phoneOwnsScreen] 创建发送计划并返回。 */
+    /** 用 [hooks] 记录输出，按 [width]、[height] 像素、实时归属 [phoneOwnsScreen] 与借用许可 [continueBorrow] 返回发送计划。 */
     fun plan(
         hooks: ScreenSenderHooks,
         width: Int = 1280,
         height: Int = 720,
         phoneOwnsScreen: () -> Boolean = { true },
+        continueBorrow: () -> Boolean = { false },
     ): ScreenSenderPlan =
         ScreenSenderPlan(
             host = "127.0.0.1",
@@ -213,6 +249,7 @@ internal object StreamPipelineTestSupport {
                     override fun requestKeyFrame(): Boolean = true
                 },
             phoneOwnsScreen = phoneOwnsScreen,
+            continueScreenBorrow = continueBorrow,
             hooks = hooks,
         )
 }
@@ -264,7 +301,7 @@ internal class FakeRecoveryPort : ScreenRecoveryPort {
         client: AirPlayClient,
         expectedEpoch: Long?,
     ): Boolean {
-        calls += if (expectedEpoch == null) "teardown" else "borrow:$expectedEpoch"
+        calls += if (expectedEpoch == null) "teardown" else "handoff:$expectedEpoch"
         onTeardown?.invoke()
         return teardownResult
     }

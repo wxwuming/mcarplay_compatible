@@ -391,17 +391,34 @@ object ReceiverCompatibility {
         )
 
     /**
-     * 在安装本轮屏幕流时确定借屏实验是否可用，不叠加已有的回屏实验或禁止重建的策略。
+     * 在安装本轮屏幕流时确定让屏释放实验是否可用，不叠加已有回屏实验或资源归还重建策略。
      * @param policy 已解析当前车型及回屏偏好的策略。
      * @param preset 当前手动预设，通用模式关闭实验。
-     * @param enabled 用户显式启用借屏实验。
-     * @return 是否允许继续按本轮运行时的高约束借屏事件判定。
+     * @param enabled 用户显式启用让屏释放实验。
+     * @return 是否允许按本轮主屏 TAKE 或高约束 BORROW 事件释放自绘视频流。
      */
-    fun allowScreenBorrowRelease(
+    fun allowScreenHandoffRelease(
         policy: Policy,
         preset: VehiclePreset,
         enabled: Boolean,
-    ): Boolean = enabled && preset != VehiclePreset.GENERIC && policy.screenReturn == ScreenReturnStrategy.OFF
+    ): Boolean =
+        enabled &&
+            preset != VehiclePreset.GENERIC &&
+            policy.screenReturn == ScreenReturnStrategy.OFF &&
+            !policy.rebuildScreenOnResourceReturn
+
+    /**
+     * 持续送帧实验仅依赖用户明确选择和已有回屏策略，不按品牌或 borrowID 匹配。
+     * @param policy 当前连接生效的回屏策略。
+     * @param preset 本轮手动预设，通用模式不启用实验。
+     * @param enabled 是否明确选择持续发送。
+     * @return 是否可按本轮有效借用令牌继续判断，已有流重建策略不被覆盖。
+     */
+    fun allowScreenBorrowContinue(
+        policy: Policy,
+        preset: VehiclePreset,
+        enabled: Boolean,
+    ): Boolean = allowScreenHandoffRelease(policy, preset, enabled) && !policy.rebuildScreenOnResourceReturn
 
     /** 手动奔驰预设的冲突守卫：厂商未知时放行，已知时必须自报 Mercedes-Benz。 */
     private fun manualMercedesAllowed(signals: ReceiverProfile.Signals): Boolean {

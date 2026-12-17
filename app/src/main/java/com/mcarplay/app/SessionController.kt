@@ -13,7 +13,7 @@ import com.mcarplay.app.airplay.ExplicitStartClaimRetryTracker
 import com.mcarplay.app.airplay.ExplicitStartScreenClaim
 import com.mcarplay.app.airplay.PairVerifyClient
 import com.mcarplay.app.airplay.RecoveryOutcome
-import com.mcarplay.app.airplay.ScreenBorrowRelease
+import com.mcarplay.app.airplay.ScreenHandoffRelease
 import com.mcarplay.app.airplay.ScreenOwnership
 import com.mcarplay.app.airplay.ScreenOwnershipClient
 import com.mcarplay.app.airplay.ScreenOwnershipRuntime
@@ -62,6 +62,7 @@ import com.mcarplay.app.compat.CompatibilityPrefs
 import com.mcarplay.app.compat.ReceiverCompatibility
 import com.mcarplay.app.compat.ReceiverDetectionRuntime
 import com.mcarplay.app.compat.ReceiverObservation
+import com.mcarplay.app.compat.ScreenBorrowMode
 import com.mcarplay.app.compat.ScreenReturnPolicy
 import com.mcarplay.app.compat.ScreenReturnStrategy
 import com.mcarplay.app.compat.VehiclePreset
@@ -102,6 +103,7 @@ import com.mcarplay.app.net.EndpointHosts
 import com.mcarplay.app.net.EndpointResolver
 import com.mcarplay.app.net.InviteView
 import com.mcarplay.app.net.WifiCarPlayConnector
+import com.mcarplay.app.net.WifiDiscoveryLease
 import com.mcarplay.app.service.CarPlayService
 import com.mcarplay.app.service.ScreenLockMonitor
 import com.mcarplay.app.service.ScreenPowerController
@@ -600,13 +602,13 @@ object SessionController {
             streamPipeline.sender = value
         }
 
-    /** 已按借屏请求释放视频口但仍保有控制连接的会话，不能被普通蓝牙重连覆盖。 */
+    /** 正在释放或已释放主屏流但仍保有控制连接的会话，不能被普通蓝牙重连覆盖。 */
     internal val awaitingScreenReturn: Boolean
         get() {
-            val borrow = streamPipeline.screenBorrow ?: return false
+            val handoff = streamPipeline.screenHandoff ?: return false
             val client = currentClient ?: return false
-            return borrow.awaitingRebuild &&
-                borrow.belongsTo(client.modes, client.connectionGeneration) &&
+            return handoff.pending &&
+                handoff.belongsTo(client.modes, client.connectionGeneration) &&
                 client.sessionActive &&
                 !client.controlChannelClosed &&
                 !client.cancelled
@@ -775,6 +777,20 @@ object SessionController {
                 ) = this@SessionController.enqueueModesAssert(client, reason, requestKeyFrame)
 
                 override fun nativeBridge(): CarLifeAudioBridge? = nativeAudioBridge
+
+                /**
+                 * 将交接等待中已结束的 CarWith 源收尾到同一诊断轮次，避免留住空白 CarPlay 会话。
+                 * @param attempt 发生 CarLife 结束事件的诊断轮次。
+                 * @return 无；仅当该轮次仍为当前轮次时异步断开连接。
+                 */
+                override fun onSuspendedCarLifeEnded(attempt: String) {
+                    val context = appContext ?: return
+                    Bg.run("screen-handoff-carlife-ended") {
+                        if (ConnectionDiagnostics.timeline.snapshot()?.id != attempt || isDisconnecting()) return@run
+                        appendLog("SCREEN: CarWith 源在主屏交接等待期间结束，停止本轮连接")
+                        disconnect(context, DiagnosticCode.VIDEO_CLOSED)
+                    }
+                }
 
                 override fun <T> withControllerLock(block: () -> T): T = synchronized(this@SessionController) { block() }
             },
@@ -3740,9 +3756,15 @@ object SessionController {
                     override val touchCount get() = this@SessionController.touchLogCount
                     override val forceKeyFrameCount get() = this@SessionController.forceKeyFrameCount
 
-                    /** 仅返回当前 [client] 对应轮次的借屏交接，退役后返回空。 */
-                    override fun screenBorrow(client: AirPlayClient): ScreenBorrowRelease? =
-                        streamPipeline.screenBorrow?.takeIf { it.belongsTo(client.modes, client.connectionGeneration) && !client.cancelled }
+                    /** 仅返回当前 [client] 对应轮次的主屏让出交接，退役后返回空。 */
+                    override fun screenHandoff(client: AirPlayClient): ScreenHandoffRelease? =
+                        streamPipeline.screenHandoff?.takeIf {
+                            it.belongsTo(
+                                client.modes,
+                                client.connectionGeneration,
+                            ) &&
+                                !client.cancelled
+                        }
 
                     override fun readRecovery(): (() -> RecoveryOutcome)? =
                         streamPipeline.recoveryOrNull()?.let { recover ->
@@ -3816,14 +3838,16 @@ object SessionController {
      * [ReceiverCompatibility.withScreenReturnPreference] 内完成。
      * @param client 本轮控制连接。
      * @param preset 判定时的车型选项，安装借屏实验时与诊断共用快照。
+     * @param basePolicy 本轮已用于协商的基础策略；未提供时按当前控制连接解析。
      * @return 叠加用户回屏偏好后的本轮策略。
      */
     private fun currentScreenReturnPolicy(
         client: AirPlayClient,
         preset: VehiclePreset = VehiclePresetRuntime.current,
+        basePolicy: ReceiverCompatibility.Policy = client.receiverCompatibility(),
     ): ReceiverCompatibility.Policy =
         ReceiverCompatibility.withScreenReturnPreference(
-            client.receiverCompatibility(),
+            basePolicy,
             preset,
         ) { appContext?.let(CompatibilityPrefs::screenReturnStrategy) ?: ScreenReturnStrategy.OFF }
 
@@ -4368,11 +4392,41 @@ object SessionController {
             }
         }
 
+        val targetAtHandoff = if (usb == null) currentTargetBinding() else null
+        var discoveryLease: WifiDiscoveryLease? = null
+
+        /** 检查恢复所需的原始车机和蓝牙观察。无入参，返回是否已失去原目标。 */
+        fun recoveryTargetLost(): Boolean =
+            targetAtHandoff != currentTargetBinding() ||
+                endpoint.observation == null ||
+                !isActiveObservation(endpoint.observation)
+
         val attemptRunner =
             AttemptRunner(
                 session = connectionSession,
                 network =
                     object : AttemptNetworkPort {
+                        /** 只检查本次发现所用的绑定。@return 有线或绑定未变时为 false。 */
+                        override fun discoveryInterrupted(): Boolean = discoveryLease?.interrupted() == true
+
+                        /** 恢复原目标的专属网络。@param attempt 当前交接。@return 是否可重做发现。 */
+                        override fun recoverDiscovery(attempt: Attempt): Boolean {
+                            val lease = discoveryLease ?: return false
+                            if (connectionSession.handoffCancelled(attempt)) return false
+                            appendLog(projectionInternetStatus(context).logLine() + " stage=discovery-lost")
+                            val wifi = endpoint.accessoryWifiOrNull() ?: return false
+                            if (attempt.input.requireCurrentBinding || attempt.input.verifiedCurrentNetwork != null) return false
+                            discoveryLease =
+                                carWifiJoiner.recoverDiscovery(
+                                    lease = lease,
+                                    wifi = wifi,
+                                    isCancelled = { connectionSession.handoffCancelled(attempt) || recoveryTargetLost() },
+                                    sleepFn = attempt.scope::sleep,
+                                    awaitLatchFn = attempt.scope::await,
+                                ) ?: return false
+                            return true
+                        }
+
                         override fun endpointSelfContained(endpoint: Iap2SenderSession.CarPlayEndpoint): Boolean =
                             usb != null || (endpoint.airPlayPort > 0 && EndpointHosts.hasUsable(endpoint.ipAddresses))
 
@@ -4386,7 +4440,7 @@ object SessionController {
                             awaitCtrlInvite(
                                 attempt.input.endpoint,
                                 timeoutMillis,
-                                { connectionSession.handoffCancelled(attempt) },
+                                { connectionSession.handoffCancelled(attempt) || discoveryInterrupted() },
                             ) { millis ->
                                 if (!attempt.scope.sleep(millis)) throw InterruptedException("attempt cancelled")
                             }
@@ -4463,7 +4517,16 @@ object SessionController {
 
                         override fun cancelClaim(attempt: Attempt) = cancelJoinClaim(attempt)
 
-                        override fun prepareDiscovery(attempt: Attempt): Boolean = usb != null || prepareAttemptDiscovery(attempt)
+                        /** 捕获当前网络并启动发现。@param attempt 交接轮次。@return 是否可启动发现线程。 */
+                        override fun prepareDiscovery(attempt: Attempt): Boolean {
+                            if (usb != null) return true
+                            val connector = wifiConnector ?: return false
+                            val recovering = discoveryLease != null
+                            val lease = discoveryLease ?: connector.discoveryLease()
+                            discoveryLease = lease
+                            appendLog(projectionInternetStatus(context).logLine() + " stage=discovery")
+                            return prepareAttemptDiscovery(attempt, lease, recovering, ::recoveryTargetLost)
+                        }
                     },
                 clients =
                     object : AttemptClientPort {
@@ -4828,15 +4891,21 @@ object SessionController {
                                         val scalePct = appContext?.let(DisplayPrefs::scalePercent) ?: 100
                                         val fps = appContext?.let(DisplayPrefs::fps) ?: 30
                                         val defaultRouteLogged = AtomicBoolean(false)
+                                        val preset = VehiclePresetRuntime.current
                                         return attemptScreenPlanFactory.build(
                                             attempt = attempt,
                                             client = client,
                                             setup = setup,
                                             host = host,
-                                            screenPolicy = screenPolicy,
+                                            screenPolicy = currentScreenReturnPolicy(client, preset, screenPolicy),
                                             useDashboard = useDashboard,
                                             scalePercent = scalePct,
                                             targetFps = fps,
+                                            borrowMode =
+                                                if (usb == null) CompatibilityPrefs.screenBorrowMode(context) else ScreenBorrowMode.PAUSE,
+                                            releaseCarWithEnabled =
+                                                usb == null && CompatibilityPrefs.screenBorrowReleaseCarWithEnabled(context),
+                                            preset = preset,
                                             port =
                                                 object : AttemptScreenPlanPort {
                                                     override var lastEnvironmentSampleAtMs: Long
@@ -4979,15 +5048,6 @@ object SessionController {
                                         rebuildOnResourceReturn: Boolean,
                                         useDashboard: Boolean,
                                     ) {
-                                        val preset = VehiclePresetRuntime.current
-                                        val policy = currentScreenReturnPolicy(client, preset)
-                                        val enabled = CompatibilityPrefs.screenBorrowRelease(context)
-                                        val releaseOnBorrow =
-                                            useDashboard && ReceiverCompatibility.allowScreenBorrowRelease(policy, preset, enabled)
-                                        appendLog(
-                                            "COMPAT: 借屏释放实验 enabled=$enabled dashboard=$useDashboard preset=$preset " +
-                                                "screenReturn=${policy.screenReturn.key} active=$releaseOnBorrow",
-                                        )
                                         streamPipeline.installRecovery(
                                             plan = plan,
                                             client = client,
@@ -4996,7 +5056,6 @@ object SessionController {
                                             displayUuid = displayUuid,
                                             diagnosticAttempt = diagnosticAttempt,
                                             rebuildOnResourceReturn = rebuildOnResourceReturn,
-                                            releaseOnBorrow = releaseOnBorrow,
                                             dashboard =
                                                 if (useDashboard) {
                                                     object : DashboardScreenRecovery {
@@ -5182,10 +5241,16 @@ object SessionController {
                         // 否则 BT-C 会永久停在门闸外、连真车路径失效。
                         // 推流活跃时保持关闭，由 VideoSender.onEnded（推流终止）负责解除。
                         if (scope.isCurrent && videoSender?.isRunning != true) {
+                            val lostDuringDiscovery = !facts.airPlayConnected.get() && discoveryLease?.interrupted() == true
+                            if (lostDuringDiscovery) discoveryLease?.retireIfLost()
                             ConnectionDiagnostics.timeline.abandon(
                                 diagnosticAttempt,
                                 !scope.isActive,
-                                if (!facts.airPlayConnected.get() && scope.isActive) DiagnosticCode.AIRPLAY_CONNECT_FAILED else null,
+                                if (!facts.airPlayConnected.get() && scope.isActive) {
+                                    if (lostDuringDiscovery) DiagnosticCode.WIFI_LOST else DiagnosticCode.AIRPLAY_CONNECT_FAILED
+                                } else {
+                                    null
+                                },
                             )
                             // 配对/加入/异常等失败都从这里收尾，且不经过 disconnect：按实际结束码记账。
                             val abandonCode = ConnectionDiagnostics.timeline.snapshot()?.code
@@ -5355,13 +5420,28 @@ object SessionController {
         }
     }
 
-    private fun prepareAttemptDiscovery(attempt: Attempt): Boolean =
-        wifiHandoffGuard.runIfActive({ connectionSession.handoffCancelled(attempt) }) {
-            ctrlAdvertiser?.ensureForNetwork(
-                attempt.input.endpoint.ssid,
-                force = true,
-                network = wifiConnector?.currentNetwork,
-            )
+    /**
+     * 在原交接锁内确认发现归属，恢复时先作废旧邀请。
+     * @param attempt 当前交接轮次。
+     * @param lease 本次发现必须使用的绑定。
+     * @param recovering 是否正在重新发现车机。
+     * @param recoveryTargetLost 恢复目标或原蓝牙链路是否已失效。
+     * @return 轮次仍有效时允许进入发现线程，包括首次已丢网、需要等原请求恢复的情况。
+     */
+    private fun prepareAttemptDiscovery(
+        attempt: Attempt,
+        lease: WifiDiscoveryLease,
+        recovering: Boolean,
+        recoveryTargetLost: () -> Boolean,
+    ): Boolean =
+        wifiHandoffGuard.runIfActive({ connectionSession.handoffCancelled(attempt) || (recovering && recoveryTargetLost()) }) {
+            val network = wifiConnector?.currentNetwork
+            if (lease.interrupted()) return@runIfActive
+            if (recovering) {
+                ctrlAdvertiser?.resetInviteCount()
+                ctrlInviteEvidence = null
+            }
+            ctrlAdvertiser?.ensureForNetwork(attempt.input.endpoint.ssid, force = true, network = network)
             endpointBrowser?.restart()
         }
 

@@ -1,3 +1,4 @@
+/** 构建单轮视频画布、发送配置及逐发送端诊断，不持有跨轮会话资源。 */
 package com.mcarplay.app.session
 
 import android.net.Network
@@ -8,6 +9,8 @@ import com.mcarplay.app.airplay.AirPlayClient
 import com.mcarplay.app.airplay.DisplaySurfaceReport
 import com.mcarplay.app.carlife.CarLifeSession
 import com.mcarplay.app.compat.ReceiverCompatibility
+import com.mcarplay.app.compat.ScreenBorrowMode
+import com.mcarplay.app.compat.VehiclePreset
 import com.mcarplay.app.video.ExternalVideoSource
 import com.mcarplay.app.video.VideoSender
 import java.util.Collections
@@ -72,6 +75,22 @@ internal class AttemptScreenPlanFactory(
     private val nowUptimeMillis: () -> Long = { SystemClock.uptimeMillis() },
     private val environmentSampleMs: Long,
 ) {
+    /**
+     * 构建仅适用于当前轮次的画布、视频源和借屏策略快照。
+     * @param attempt 当前连接轮次与取消守卫。
+     * @param client 已协商的控制连接。
+     * @param setup 接收端的画布及流能力。
+     * @param host 当前屏幕流主机地址。
+     * @param screenPolicy 已叠加本轮回屏偏好的兼容策略。
+     * @param useDashboard 是否使用自绘画面而非原生 CarWith。
+     * @param scalePercent 画布缩放百分比。
+     * @param targetFps 目标视频帧率。
+     * @param port 本轮身份、资源与诊断操作。
+     * @param borrowMode 连接建立时读取的互斥借屏视频偏好。
+     * @param releaseCarWithEnabled 是否在 CarWith 原生源上另外确认启用交接释放。
+     * @param preset 与策略共用快照的手动车型选项。
+     * @return 本轮发送计划与实际画布参数。
+     */
     fun build(
         attempt: Attempt,
         client: AirPlayClient,
@@ -82,8 +101,21 @@ internal class AttemptScreenPlanFactory(
         scalePercent: Int,
         targetFps: Int,
         port: AttemptScreenPlanPort,
+        borrowMode: ScreenBorrowMode = ScreenBorrowMode.PAUSE,
+        releaseCarWithEnabled: Boolean = false,
+        preset: VehiclePreset = VehiclePreset.AUTO,
     ): BuiltScreenPlan {
         val scope = attempt.scope
+        val generation = client.connectionGeneration
+        val continueBorrow = ReceiverCompatibility.allowScreenBorrowContinue(screenPolicy, preset, borrowMode == ScreenBorrowMode.CONTINUE)
+        val releaseHandoff =
+            ReceiverCompatibility.allowScreenHandoffRelease(screenPolicy, preset, borrowMode == ScreenBorrowMode.RELEASE) &&
+                (useDashboard || releaseCarWithEnabled)
+        port.appendLog(
+            "COMPAT: 借屏视频实验 mode=${borrowMode.key} dashboard=$useDashboard preset=$preset " +
+                "screenReturn=${screenPolicy.screenReturn.key} continue=$continueBorrow release=$releaseHandoff " +
+                "carwithReleaseOptIn=$releaseCarWithEnabled",
+        )
         val scale = scalePercent / 100f
         // 缩放后向下对齐偶数（H.264 要求）：虚拟屏/合成器/编码器
         // 三方必须同一尺寸，故在源头对齐（VideoSender 内另有兜底）
@@ -141,6 +173,17 @@ internal class AttemptScreenPlanFactory(
                     client.modes.phoneOwnsScreen &&
                         !(screenPolicy.rebuildScreenOnResourceReturn && client.modes.screenNeedsRebuild)
                 },
+                continueScreenBorrow = {
+                    continueBorrow &&
+                        scope.isActive &&
+                        port.isCurrentClient() &&
+                        !client.cancelled &&
+                        client.isConnectionCurrent(generation) &&
+                        synchronized(client.modes) {
+                            !client.modes.phoneOwnsScreen && client.modes.screenBorrowTicket != null
+                        }
+                },
+                releaseOnHandoff = releaseHandoff,
                 transcodeOnGeometryMismatch =
                     client.receiverCompatibility().transcodeOnGeometryMismatch && setup.displayFromInfo,
                 // 宽高比自动转码同样受 Policy 约束：手动「通用」关闭，

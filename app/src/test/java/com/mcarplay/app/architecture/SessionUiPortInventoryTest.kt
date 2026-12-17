@@ -1,3 +1,4 @@
+/** 检查会话 UI 写入点均通过受控端口传递，包括专属网络首次加入和恢复。 */
 package com.mcarplay.app.architecture
 
 import org.junit.Assert.assertEquals
@@ -38,13 +39,12 @@ private object SourceUiPortInventory {
             UiWriteSite(JOINER, "waitForCarSsid", "ui.phase(t(R.string.sc_switching, ssid))"),
             UiWriteSite(JOINER, "joinCarWifiSpecifier", "ui.phase(t(R.string.sc_bound_existing))"),
             UiWriteSite(JOINER, "joinCarWifiSpecifier", "ui.phase(t(R.string.sc_joining_no_data, wifi.ssid))"),
-            UiWriteSite(JOINER, "joinCarWifiSpecifier", "ui.phase(t(R.string.sc_joined))"),
-            UiWriteSite(JOINER, "joinCarWifiSpecifier", "ui.phase(t(R.string.sc_joined))"),
             UiWriteSite(JOINER, "waitForWifiEnabled", "ui.phase(t(R.string.sc_cancelled_wifi_needed))"),
             UiWriteSite(JOINER, "waitForWifiEnabled", "ui.phase(t(R.string.sc_wifi_off_needed))"),
             UiWriteSite(JOINER, "waitForWifiEnabled", "ui.phase(t(R.string.sc_waiting_wifi))"),
             UiWriteSite(JOINER, "waitForWifiEnabled", "ui.phase(t(R.string.sc_cancelled))"),
             UiWriteSite(JOINER, "waitForWifiEnabled", "ui.phase(t(R.string.sc_wifi_off))"),
+            UiWriteSite(JOINER, "markProjectionJoined", "ui.phase(t(R.string.sc_joined))"),
             UiWriteSite(JOINER, "promptSpecifierFailed", "ui.phase(t(R.string.sc_phone_join_failed_retry))"),
             UiWriteSite(
                 JOINER,
@@ -391,14 +391,14 @@ class SessionUiPortInventoryTest {
             requireExactOccurrences(sourceFor(site.path, site.function), site.expression, 1, "${site.path}#${site.function}")
         }
 
-        val joinCarWifiSpecifierJoinedCount =
+        val joinedHintCount =
             SourceUiPortInventory.PHASE_WRITES
                 .filter {
                     it.path == SourceUiPortInventory.JOINER &&
-                        it.function == "joinCarWifiSpecifier" &&
+                        it.function == "markProjectionJoined" &&
                         it.expression == "ui.phase(t(R.string.sc_joined))"
                 }.count()
-        assertEquals(2, joinCarWifiSpecifierJoinedCount)
+        assertEquals(1, joinedHintCount)
 
         requireExactOccurrences(
             strippedController,
@@ -442,11 +442,11 @@ class SessionUiPortInventoryTest {
         val joinerDismissCount = Regex("""\bui\.dismiss\(""").findAll(normalizedJoiner).count()
 
         assertEquals(18, controllerProductionPhase)
-        assertEquals(27, joinerProductionPhase)
+        assertEquals(26, joinerProductionPhase)
         assertEquals(3, runnerProductionPhase)
         assertEquals(1, controllerBridgePhase)
-        assertEquals(48, SourceUiPortInventory.PHASE_WRITES.size)
-        assertEquals(48, controllerProductionPhase + joinerProductionPhase + runnerProductionPhase)
+        assertEquals(47, SourceUiPortInventory.PHASE_WRITES.size)
+        assertEquals(47, controllerProductionPhase + joinerProductionPhase + runnerProductionPhase)
 
         assertEquals(10, controllerProductionHint)
         assertEquals(3, joinerProductionHint)

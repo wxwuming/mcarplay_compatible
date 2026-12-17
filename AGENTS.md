@@ -49,7 +49,7 @@ hook nor CI runs them; test with `node --test tools/debug-bridge/*.test.mjs` (No
 - `docs/DIAGNOSTICS.md`: report contents, retention and error codes; keep it in sync with `diagnostics/`.
 - `docs/ARCHITECTURE-REFACTOR.md` (Chinese): staged plan for thinning `SessionController` into explicit session/attempt
   lifecycles, the dependency rules and the per-PR regression template; update its status line as phases land.
-- `docs/GITHUB_SETUP.md`: keystore and tag publishing. `README.md` and `README.zh-CN.md` must stay equivalent.
+- `docs/GITHUB_SETUP.md`: keystore and tag publishing. `README.md` is the default Simplified Chinese homepage and stays equivalent to `README.zh-CN.md`; `README.en.md` is the English version.
 
 ## Build, Test, and Development Commands
 

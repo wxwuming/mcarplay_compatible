@@ -4,7 +4,7 @@ package com.mcarplay.app.airplay
 /**
  * CarPlay 资源仲裁（主屏 resourceID=1、主音频 resourceID=2）的手机侧状态。
  *
- * 协议角色：车机用 `changeModes` 请求资源、用 `requestUI` 表示用户点了 CarPlay 图标；手机是仲裁方，
+ * 协议角色：车机用 `changeModes` 请求资源、用 `requestUI` 请求显示界面（可能源于用户点选）；手机是仲裁方，
  * 用 `modesChanged` 报告**当前**归属（entity：1=手机，2=车机）。旧实现无论车机说什么都回「手机持有」，
  * 帕萨特 2025（VW4211）2026-11-01 实测：
  * - 22:45 一轮 `/info modes` 里车机以 userInitiated(500) 优先级/约束持有主屏，手机开场直接宣称持有
@@ -42,7 +42,12 @@ internal class ModeArbiter {
 
     /** 本次高约束借屏的本地身份，区分等待应答期间发生的归还和再次借用，不保存车机标识。 */
     @Volatile
-    var screenBorrowTicket: ScreenBorrowRelease.Ticket? = null
+    var screenBorrowTicket: ScreenHandoffRelease.Ticket? = null
+        private set
+
+    /** 运行期 TAKE 或高约束 BORROW 让出主屏时的本地身份，供显式释放屏幕流实验复核。 */
+    @Volatile
+    var screenHandoffTicket: ScreenHandoffRelease.Ticket? = null
         private set
 
     /** 屏幕当前是否归手机（诊断与是否值得补关键帧）。 */
@@ -77,11 +82,13 @@ internal class ModeArbiter {
     )
 
     /**
-     * 用户在车机上点了 CarPlay 图标：用户发起的拿回主屏。
+     * 按用户发起优先级处理车机的界面显示请求，不据此断言用户实际点选或影像已退出。
      *
      * 与 [onUserReturnedToCar] 对称：返回车机时主屏与主音频一起交还，重新进入时也必须
      * 一起拿回。只拿回主屏会让 `modesChanged` 继续报「主音频=车机」，车机不会播放
      * CarPlay 声音（艾瑞泽 8，2026-11-06：0x10021 返回车机后点图标重进无声）。
+     * @param takeAudio 本轮音频已运行时是否同时请求主音频，仍遵循其约束。
+     * @return 资源请求是否允许，以及沿用现有回屏流程的说明和动作意图。
      */
     @Synchronized
     fun onUserRequestedUi(takeAudio: Boolean = true): UiRequest {
@@ -99,8 +106,9 @@ internal class ModeArbiter {
         screen.permanent = Entity.CONTROLLER
         screen.borrowed = false
         screenBorrowTicket = null
+        screenHandoffTicket = null
         val rebuild = screenRelinquished
-        return UiRequest("用户点图标，拿回主屏（车机约束 $constraint ≤ userInitiated）$audioNote", retake = false, rebuildStream = rebuild)
+        return UiRequest("请求显示 UI，拿回主屏（车机约束 $constraint ≤ userInitiated）$audioNote", retake = false, rebuildStream = rebuild)
     }
 
     /** 用户发起重进 CarPlay 时顺带拿回主音频；约束高于 userInitiated（如倒车提示音）时不抢。 */
@@ -175,6 +183,7 @@ internal class ModeArbiter {
     @Synchronized
     fun onUserReturnedToCar(): String {
         screenBorrowTicket = null
+        screenHandoffTicket = null
         for (resource in resources.values) {
             resource.owner = Entity.ACCESSORY
             resource.permanent = Entity.ACCESSORY
@@ -232,6 +241,9 @@ internal class ModeArbiter {
             val resource = resources[resourceId] ?: continue
             val previousOwner = resource.owner
             val type = (request["transferType"] as? Number)?.toInt() ?: continue
+            val rawTransferType = (request["transferType"] as? Number)?.toDouble()
+            val rawPriority = (request["transferPriority"] as? Number)?.toDouble()
+            val rawUnborrowConstraint = (request["unborrowConstraint"] as? Number)?.toDouble()
             val priority = (request["transferPriority"] as? Number)?.toInt() ?: PRIORITY_NICE_TO_HAVE
             val takeConstraint = (request["takeConstraint"] as? Number)?.toInt() ?: CONSTRAINT_ANYTIME
             val borrowConstraint = (request["borrowConstraint"] as? Number)?.toInt() ?: CONSTRAINT_ANYTIME
@@ -276,11 +288,25 @@ internal class ModeArbiter {
                 screenBorrowTicket =
                     when {
                         initial ||
-                            (request["transferType"] as? Number)?.toDouble() != TRANSFER_BORROW.toDouble() ||
-                            (request["transferPriority"] as? Number)?.toDouble() != PRIORITY_USER_INITIATED.toDouble() ||
-                            (request["unborrowConstraint"] as? Number)?.toDouble() != CONSTRAINT_NEVER.toDouble() -> null
-                        relinquishing -> ScreenBorrowRelease.Ticket()
+                            rawTransferType != TRANSFER_BORROW.toDouble() ||
+                            rawPriority != PRIORITY_USER_INITIATED.toDouble() ||
+                            rawUnborrowConstraint != CONSTRAINT_NEVER.toDouble() -> null
+                        relinquishing -> ScreenHandoffRelease.Ticket()
                         else -> screenBorrowTicket
+                    }
+                val releasableTransfer =
+                    rawTransferType == TRANSFER_TAKE.toDouble() ||
+                        (
+                            rawTransferType == TRANSFER_BORROW.toDouble() &&
+                                rawPriority == PRIORITY_USER_INITIATED.toDouble() &&
+                                rawUnborrowConstraint == CONSTRAINT_NEVER.toDouble()
+                        )
+                screenHandoffTicket =
+                    when {
+                        initial || type == TRANSFER_UNTAKE || type == TRANSFER_UNBORROW -> null
+                        !releasableTransfer -> null
+                        relinquishing -> ScreenHandoffRelease.Ticket()
+                        else -> screenHandoffTicket
                     }
             }
         }

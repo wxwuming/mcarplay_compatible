@@ -38,7 +38,7 @@
     <string name="ma_background_title">需要允许「后台弹出界面」</string>
     <string name="ma_background_body">CarPlay 会话建立时 mcarplay 通常已在系统 WLAN 设置之后，此时需要从后台打开 CarWith。小米未授权时系统会静默拒绝，车机将没有画面。\n\n请在权限页把「后台弹出界面」设为允许，返回后重新点「启动连接」。</string>
     <string name="ma_battery_title">锁屏会断开：请关闭电池优化</string>
-    <string name="ma_battery_body">mcarplay 还没有电池优化豁免。小米实测：锁屏约 9 秒后系统会冻结 mcarplay 并切断它的网络，车机随即退出 CarPlay。\n\n请在打开的页面把「省电策略」设为「无限制」（其他手机选「允许」），返回后重新点「启动连接」。</string>
+    <string name="ma_battery_body">mcarplay 尚未加入电池优化豁免。部分小米系统可能在锁屏后限制应用进程或网络，导致 CarPlay 中断；不同设备的实际表现可能不同。\n\n请在打开的页面把「省电策略」设为「无限制」（其他手机选择相应的允许后台运行选项），返回后重新点「启动连接」。</string>
     <string name="ma_detection_not_started">未开始检测：请确认目标设备与连接状态后重试</string>
     <string name="ma_stop_first">请先停止当前连接或 CarWith 自检</string>
     <string name="ma_retry_not_allowed">当前阶段不能重试蓝牙，请继续等待或重新检测</string>
@@ -129,7 +129,7 @@
     <string name="ma_scope_current">仅含本次 App 启动之后的日志。需要更早的历史，请长按导出按钮。</string>
     <string name="ma_scope_all">包含最近两段历史日志（最多约 4MB），更早记录可能已滚动覆盖。</string>
     <string name="ma_export_done_title">脱敏诊断报告已导出</string>
-    <string name="ma_export_done_body">文件位置：\n%1$s\n\n报告编号：%2$s\n大小：%3$s\n%4$s\n\n已自动处理常见敏感字段；分享前仍请检查。请同时说明复现步骤、故障时间、接收端型号和屏幕提示。\n\n可在「文件管理 → 下载 → mcarplay」中找到，也可直接分享给开发者排查问题。</string>
+    <string name="ma_export_done_body">文件位置：\n%1$s\n\n报告编号：%2$s\n大小：%3$s\n%4$s\n\n已自动处理常见敏感字段；分享前仍请检查。请同时说明复现步骤、故障时间、接收端型号和屏幕提示。\n\n可在「文件管理 → 下载 → mcarplay」中找到，也可直接分享给本分支维护者排查问题。</string>
     <string name="ma_open_file">打开文件</string>
     <string name="ma_open_folder">打开文件夹</string>
     <string name="ma_share_file">分享文件</string>

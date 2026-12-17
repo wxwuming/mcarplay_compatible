@@ -2,8 +2,6 @@
 <!-- English text for settings panels and other layouts. -->
 <resources>
     <string name="lay_display">Display</string>
-    <string name="lay_disclaimer_intro">Please read this in full before first use. After accepting, you can reread it at the bottom of the main screen.</string>
-    <string name="lay_decline">Don\'t use</string>
     <string name="cd_back">Back</string>
     <string name="cd_bt_device">Bluetooth device</string>
     <string name="lay_display_desc">The video stream encodes the picture at a percentage of the head-unit resolution. Resolution changes apply on the next connection; frame rate is the streaming refresh rate and applies immediately.</string>
@@ -39,8 +37,13 @@
     <string name="lay_no_paired">No paired devices yet; scan below and tap one to pair</string>
     <string name="lay_nearby">Nearby devices</string>
     <string name="lay_rescan">Scan again</string>
-    <string name="lay_screen_borrow_release">Experimental: release video when the car borrows the screen</string>
-    <string name="lay_screen_borrow_release_desc">Off by default. Custom dashboard only. Try while parked if video freezes with audio still playing and you cannot return to the native home screen. Stops video on an exclusive screen loan and rebuilds it when the car returns the screen. Use Auto and reconnect to apply. If the screen goes black or the session disconnects, turn this off and reconnect.</string>
+    <string name="lay_screen_borrow_mode">Experimental: video when the car takes the screen</string>
+    <string name="lay_screen_borrow_pause">Pause (default)</string>
+    <string name="lay_screen_borrow_continue">Keep sending</string>
+    <string name="lay_screen_borrow_release">Release CarPlay screen stream on handoff</string>
+    <string name="lay_screen_borrow_mode_desc">Choose one; reconnect to apply. Pause is the default. Keep sending works with CarWith and the dashboard only during an exclusive high-priority temporary loan; ordinary TAKE still pauses. Selecting Release explicitly enables both the dashboard and native CarWith paths in this version. A Release choice saved by an older version is not silently extended: tap the selected Release option in settings to confirm its native-source scope. After a successful modes response to screen TAKE or a priority-500 BORROW with unborrowConstraint=1000, it closes only the CarPlay screen stream. The CarWith source session, audio and control stay active; video is not forwarded to the closed sender while suspended. After an explicit screen return or allowed requestUI, the screen stream is rebuilt and resumes from a new IDR; it never reclaims the screen on a timer. The owner reports successful MBUX handoffs with the dashboard source. Native CarWith has code coverage but no vehicle test yet. Use Automatic. Test one ordinary home-screen round trip while safely parked. If the car UI misbehaves, stop projection from the phone immediately; do not test the reversing camera or drive during the test.</string>
+    <string name="lay_screen_borrow_legacy_confirm">This release choice is from an older version. To avoid silently extending it to native CarWith, the saved choice does not apply to CarWith yet. Tap the selected Release option to confirm, or choose Pause. Native CarWith is not vehicle-tested; if you test it, perform at most one ordinary home-screen round trip while safely parked. Stop and disconnect if the car UI misbehaves; do not test the camera.</string>
+    <string name="lay_screen_borrow_carwith_enabled">Native CarWith handoff release confirmed; applies to the next connection</string>
     <string name="lay_passat_return">Experimental: Passat return to CarPlay</string>
     <string name="lay_passat_off">Off</string>
     <string name="lay_passat_retry">Rebuild on fail</string>

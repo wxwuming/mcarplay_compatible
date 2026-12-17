@@ -1,3 +1,4 @@
+/** 回放专属网络绑定、丢失、同请求恢复与旧回调淘汰。 */
 package com.mcarplay.app.net
 
 import org.junit.Assert.assertEquals
@@ -9,6 +10,98 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkBindingTest {
+    /** 同请求恢复后不可复用旧发现，且不重复申请网络。无入参，返回测试断言结果。 */
+    @Test
+    fun recoveredPrivateRequestRequiresFreshDiscoveryEvenWithTheSameNetworkId() {
+        val environment = Environment()
+        val owner = Any()
+        val network = environment.liveNetwork(111)
+        val binding = environment.binding
+        binding.replaceRequest(owner, localSsid = "projection")
+        assertTrue(binding.bind(owner, network))
+        val lease = binding.discoveryLease()
+        assertFalse(lease.interrupted())
+        assertTrue(binding.bind(owner, network.copy()))
+        assertFalse(lease.interrupted())
+        assertTrue(binding.lost(owner, network))
+        assertTrue(lease.interrupted())
+        val restored =
+            lease.recover(
+                ssid = "projection",
+                cancelled = { false },
+                sleep = { binding.bind(owner, network.copy()) },
+                confirm = { error("同一请求自行恢复时不应询问") },
+                retry = { error("不应重复申请") },
+            )
+        assertTrue(lease.interrupted())
+        assertFalse(requireNotNull(restored).interrupted())
+        assertFalse(lease.retireIfLost())
+        assertEquals(network, binding.current())
+        val other = Any()
+        binding.replaceRequest(other, localSsid = "projection")
+        binding.bind(other, network)
+        assertTrue(restored.interrupted())
+        assertNull(restored.renewed())
+        assertFalse(restored.retireIfLost())
+        assertTrue(binding.isCurrent(other))
+    }
+
+    /** 拒绝非专属、换车、已取消和已换请求的重试。无入参，无返回值。 */
+    @Test
+    fun recoveryNeverReplacesAnUnrelatedRequest() {
+        val environment = Environment()
+        val owner = Any()
+        val network = environment.liveNetwork(111)
+        val binding = environment.binding
+        binding.replaceRequest(owner)
+        binding.bind(owner, network)
+        val system = binding.discoveryLease()
+        binding.lost(owner, network)
+        val reject: () -> Nothing = { error("不应触发重试") }
+        assertNull(system.recover("car", { false }, { true }, { reject() }, reject))
+        assertFalse(system.retireIfLost())
+        binding.replaceRequest(owner, localSsid = "car")
+        binding.bind(owner, network)
+        val lease = binding.discoveryLease()
+        binding.lost(owner, network)
+        assertNull(lease.recover("other", { false }, { true }, { reject() }, reject))
+        assertNull(lease.recover("car", { true }, { true }, { reject() }, reject))
+        assertNull(lease.recover("car", { false }, { false }, { reject() }, reject))
+        val replacement = Any()
+        assertNull(
+            lease.recover("car", { false }, { true }, {
+                binding.replaceRequest(replacement, localSsid = "car")
+                binding.bind(replacement, network)
+            }, reject),
+        )
+        assertTrue(binding.isCurrent(replacement))
+        assertEquals(network, binding.current())
+    }
+
+    /** 拒绝重试或轮次取消后，迟到的原回调不能重新绑定进程。无入参，无返回值。 */
+    @Test
+    fun retiringALostRequestRejectsLateAvailabilityWithoutReleasingItsSuccessor() {
+        for (cancelled in listOf(false, true)) {
+            val environment = Environment()
+            val owner = Any()
+            val network = environment.liveNetwork(111)
+            val binding = environment.binding
+            binding.replaceRequest(owner, localSsid = "projection")
+            binding.bind(owner, network)
+            val lease = binding.discoveryLease()
+            binding.lost(owner, network)
+            assertNull(lease.recover("projection", { cancelled }, { true }, { false }, { error("不能重试") }))
+            assertTrue(lease.retireIfLost())
+            assertFalse(binding.bind(owner, network))
+            assertNull(binding.current())
+            val successor = Any()
+            binding.replaceRequest(successor, localSsid = "projection")
+            assertFalse(lease.retireIfLost())
+            assertTrue(binding.bind(successor, network))
+            assertEquals(listOf(owner), environment.unregistered)
+        }
+    }
+
     @Test
     fun lossWithRecreatedNetworkValueClearsProcessBinding() {
         val environment = Environment()
@@ -134,6 +227,7 @@ class NetworkBindingTest {
     private class Environment {
         val liveIds = mutableSetOf<Int>()
         val bindings = mutableListOf<TestNetwork?>()
+        val unregistered = mutableListOf<Any>()
         var allowBinding = true
         val binding =
             NetworkBinding<TestNetwork, Any>(
@@ -146,6 +240,7 @@ class NetworkBindingTest {
                     }
                 },
                 isUsable = { it.id in liveIds },
+                unregister = { unregistered += it },
             )
 
         fun liveNetwork(id: Int): TestNetwork = TestNetwork(id).also { liveIds += id }

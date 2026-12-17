@@ -46,8 +46,6 @@ import com.mcarplay.app.diagnostics.DiagnosticRedactor
 import com.mcarplay.app.diagnostics.DiagnosticText
 import com.mcarplay.app.i18n.AppLanguage
 import com.mcarplay.app.legal.DisclaimerDialog
-import com.mcarplay.app.legal.DisclaimerPrefs
-import com.mcarplay.app.legal.needsDisclaimerAtLaunch
 import com.mcarplay.app.media.MediaSessionsState
 import com.mcarplay.app.media.NotificationAccess
 import com.mcarplay.app.service.BatteryExemption
@@ -86,10 +84,6 @@ import com.mcarplay.app.util.LogExporter
  */
 class MainActivity : AppCompatActivity() {
     private enum class HeroState { IDLE, CONNECTING, CONNECTED }
-
-    private companion object {
-        const val KEY_DISCLAIMER_DEADLINE = "disclaimer_deadline"
-    }
 
     private lateinit var deviceSubtitle: TextView
     private lateinit var shizukuChip: TextView
@@ -160,10 +154,12 @@ class MainActivity : AppCompatActivity() {
     // 英雄卡实时帧率：1s 轮询对 VideoSender 已发帧计数取差值
     private var lastSentFrames = 0L
 
-    /** 免责声明倒计时截止时刻（elapsedRealtime；旋转重建后透传，不重新计时）。 */
-    private var disclaimerDeadlineAt = 0L
-
+    /** 启动或手动打开的只读声明；关闭或销毁时清理窗口引用。 */
     private var activeDisclaimer: androidx.appcompat.app.AlertDialog? = null
+
+    /** Activity 销毁时禁止声明关闭回调继续展示后续窗口。 */
+    private var suppressDisclaimerAfterDismiss = false
+
     private var activeWhatsNew: androidx.appcompat.app.AlertDialog? = null
 
     /** Shizuku 授权结果监听（onDestroy 必须注销，否则跨 Activity 泄漏）。 */
@@ -911,6 +907,11 @@ class MainActivity : AppCompatActivity() {
             )
     }
 
+    /**
+     * 初始化连接主页与事件绑定；新启动时展示安全与许可声明。
+     * @param savedInstanceState 系统保存的界面状态，首次创建时为 null。
+     * @return 无；首次创建在声明关闭后展示待处理的安装更新提示。
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -922,9 +923,6 @@ class MainActivity : AppCompatActivity() {
             pageColumn.setPadding(it.left, it.top, it.right, 0)
             tabBar.setPadding(0, 0, 0, it.bottom)
         }
-        // 旋转/重建：沿用原倒计时截止时刻（onResume 据此续弹）
-        disclaimerDeadlineAt = savedInstanceState?.getLong(KEY_DISCLAIMER_DEADLINE, 0L) ?: 0L
-
         appVersionFooter = findViewById(R.id.appVersionFooter)
         appVersionFooter.text = "${getString(R.string.app_name)} v${BuildConfig.VERSION_NAME}"
         deviceSubtitle = findViewById(R.id.deviceSubtitle)
@@ -1098,23 +1096,17 @@ class MainActivity : AppCompatActivity() {
             if (!isFinishing && !isDestroyed) applyContentLayout(startLandscape)
         }
 
-        // 免责声明：未接受当前版本时强制弹（不可取消、需倒计时 + 滑到底）。
-        // savedState 非空（旋转/重建）时复用原截止时刻，不重新计时。
-        if (savedInstanceState == null &&
-            needsDisclaimerAtLaunch(
-                DisclaimerPrefs.acceptedVersion(this),
-                DisclaimerPrefs.CURRENT_VERSION,
-            )
-        ) {
-            showDisclaimer(requireAcceptance = true)
+        if (savedInstanceState == null) {
+            showDisclaimer(afterDismiss = ::maybeShowWhatsNew)
         } else {
             maybeShowWhatsNew()
         }
     }
 
     /**
-     * 覆盖安装后首次打开：按界面语言展示本版本的更新内容（免责声明优先，接受后再弹）。
+     * 覆盖安装后首次打开：按界面语言展示本版本的更新内容，不依赖免责声明接受状态。
      * 弹出即记为已看，旋转重建或切换语言不会重复弹。
+     * @return 无；没有待展示更新时不弹窗，无入参。
      */
     private fun maybeShowWhatsNew() {
         if (activeWhatsNew?.isShowing == true || activeDisclaimer?.isShowing == true) return
@@ -1157,27 +1149,20 @@ class MainActivity : AppCompatActivity() {
             )
     }
 
-    /** 底部「免责声明」入口：只读重看（不限制时长、不要求滑到底）。 */
-    private fun showDisclaimer(requireAcceptance: Boolean) {
+    /**
+     * 显示可关闭的只读声明；启动调用方可在关闭后继续安装更新提示。
+     * @param afterDismiss 声明关闭后的可选后续操作。
+     * @return 无；保存当前声明弹窗引用，关闭后清理。
+     */
+    private fun showDisclaimer(afterDismiss: (() -> Unit)? = null) {
         if (activeDisclaimer?.isShowing == true) return
-        if (requireAcceptance && disclaimerDeadlineAt == 0L) {
-            disclaimerDeadlineAt = SystemClock.elapsedRealtime() + DisclaimerDialog.COUNTDOWN_MS
-        }
         activeDisclaimer =
             DisclaimerDialog
                 .show(
                     activity = this,
-                    requireAcceptance = requireAcceptance,
-                    deadlineAt = disclaimerDeadlineAt,
-                    onDecline = {
-                        // 放弃使用：结束本任务并退出（不用 System.exit，保留正常生命周期收尾）。
-                        // 若已有会话在跑，先正常断开，避免留下无人管理的推流与虚拟屏。
-                        runCatching { SessionController.disconnect(this) }
-                        finishAndRemoveTask()
-                    },
                     onDismiss = {
                         activeDisclaimer = null
-                        if (DisclaimerPrefs.hasAcceptedCurrent(this)) maybeShowWhatsNew()
+                        if (!suppressDisclaimerAfterDismiss && !isFinishing && !isDestroyed) afterDismiss?.invoke()
                     },
                 )
     }
@@ -1232,7 +1217,7 @@ class MainActivity : AppCompatActivity() {
 
         // ---- 免责声明（只读重看）----
         findViewById<LinearLayout>(R.id.btnDisclaimer).setOnClickListener {
-            showDisclaimer(requireAcceptance = false)
+            showDisclaimer()
         }
 
         // ---- 远程调试入口：仅 remote 调试包存在该组件时显示（正式包 resolve 为 null，恒隐藏；
@@ -2407,26 +2392,13 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** 恢复主页状态对账和通知权限展示；启动声明仅由新建 Activity 的 onCreate 显示，无入参和返回值。 */
     override fun onResume() {
         super.onResume()
         updateWiredConnectEntry()
         SessionController.onMainUiVisibilityChanged(true)
         mainHandler.post(heroTick)
         updateNotificationAccessRow()
-        // 旋转/重建后尚未接受：用原截止时刻续弹（不重新等 10 秒）
-        if (needsDisclaimerAtLaunch(
-                DisclaimerPrefs.acceptedVersion(this),
-                DisclaimerPrefs.CURRENT_VERSION,
-            ) &&
-            activeDisclaimer?.isShowing != true
-        ) {
-            showDisclaimer(requireAcceptance = true)
-        }
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putLong(KEY_DISCLAIMER_DEADLINE, disclaimerDeadlineAt)
     }
 
     /**
@@ -2535,10 +2507,15 @@ class MainActivity : AppCompatActivity() {
         SessionController.onMainUiStopped()
     }
 
+    /**
+     * 在清理声明前抑制后续弹窗回调，再释放界面监听与窗口。
+     * @return 无；完成当前 Activity 的资源收尾。
+     */
     override fun onDestroy() {
+        suppressDisclaimerAfterDismiss = true
         super.onDestroy()
         receiverDetectionDialog?.dismiss()
-        // 强制声明不得随 Activity 销毁残留窗口（旋转时 Activity 重建，onResume 会续弹）
+        // 声明窗口随宿主销毁；下次新启动仍会显示。
         runCatching { activeDisclaimer?.dismiss() }
         activeDisclaimer = null
         runCatching { activeWhatsNew?.dismiss() }

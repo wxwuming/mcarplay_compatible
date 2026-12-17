@@ -3,7 +3,7 @@
     <string name="sc_cancelled">Connection cancelled</string>
     <string name="sc_disconnecting">Disconnecting (telling the head unit to end the session)…</string>
     <string name="sc_hotspot_lost">Car hotspot disconnected (%1$s)</string>
-    <string name="sc_hotspot_lost_hint">Car hotspot \"%1$s\" disconnected; start the connection again</string>
+    <string name="sc_hotspot_lost_hint">Projection Wi-Fi “%1$s” disconnected. If it does not recover, retry while parked.</string>
     <string name="sc_bt_ready">Bluetooth ready, waiting for the head unit to connect back…</string>
     <string name="sc_bt_listener_conflict">Another mcarplay build is using Bluetooth; this connection has stopped</string>
     <string name="sc_bt_listener_conflict_hint">Keep only one mcarplay build running. Starting the standard build automatically takes over Bluetooth listening from the remote-debug build.</string>
@@ -74,6 +74,7 @@
     <string name="sc_audio_all_incompatible">Audio is not compatible with this head unit; the next connection sends video only</string>
     <string name="sc_audio_profile_rejected">This audio profile caused a disconnect and was recorded; reconnecting switches profiles automatically</string>
     <string name="ma_legacy_carwith_setup">In CarWith, select Baidu CarLife and start a wireless connection, then return to mcarplay</string>
-    <string name="sc_phone_join_failed_body">Could not join “%1$s” in phone data mode. If Android already joined the hotspot, forget it in Wi-Fi settings and retry, or enable “Prefer car network” and reconnect.</string>
-    <string name="sc_phone_join_failed_retry">Could not join the car hotspot. Check Android Wi-Fi settings or change the network preference and retry.</string>
+    <string name="sc_discovery_wifi_retry">The projection Wi-Fi disconnected during discovery. Retry once for projection only? This will not set the car hotspot as the phone’s Internet connection. Continue only while parked.</string>
+    <string name="sc_phone_join_failed_body">Could not join “%1$s” in phone data mode. If Android joined it automatically, turn off auto-connect for that hotspot in Wi-Fi settings and retry. The car does not need Internet access.</string>
+    <string name="sc_phone_join_failed_retry">Could not join the car hotspot. Check Wi-Fi on your phone and wireless CarPlay on the head unit, then retry.</string>
 </resources>

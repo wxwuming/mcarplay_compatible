@@ -1,3 +1,4 @@
+/** 钉住事件装配和发送计划工厂的职责边界及本轮身份检查。 */
 package com.mcarplay.app.architecture
 
 import org.junit.Assert.assertEquals
@@ -31,10 +32,16 @@ class Phase4a2b1SourceContractTest {
         )
         assertEquals(1, Regex("""attemptEventWiring\.wire\(""").findAll(preparedBody).count())
         assertEquals(1, Regex("""attemptScreenPlanFactory\.build\(""").findAll(preparedBody).count())
+        assertTrue(
+            "借屏计划须沿用 SETUP 前捕获的基础 policy，不能重新按当前车型解析",
+            preparedBody.contains("screenPolicy = currentScreenReturnPolicy(client, preset, screenPolicy)"),
+        )
+        assertTrue(Regex("""withScreenReturnPreference\(\s*basePolicy,""").containsMatchIn(controller))
         assertFalse("SessionController.startPreparedAttempt 不得直接构造 EventCommandRouter", preparedBody.contains("EventCommandRouter("))
         assertFalse("SessionController.startPreparedAttempt 不得直接构造 ScreenSenderPlan", preparedBody.contains("ScreenSenderPlan("))
     }
 
+    /** 提取后的组件不反向依赖控制器，后台视频许可仍核对轮次、连接代次与借用身份，无返回值。 */
     @Test
     fun extractedComponentsHaveNoSessionControllerDependencyAndPreserveInvariants() {
         assertFalse("AttemptEventWiring 不得引用 SessionController", eventWiring.contains("SessionController"))
@@ -45,7 +52,11 @@ class Phase4a2b1SourceContractTest {
         assertEquals(1, Regex("""client\.connectEventChannel\(""").findAll(eventWiring).count())
 
         assertTrue(screenPlanFactory.contains("DisplaySurfaceReport.fitWithinCanvasLimits("))
-        assertEquals(2, Regex("""port\.isCurrentClient\(\)""").findAll(screenPlanFactory).count())
+        assertEquals(3, Regex("""port\.isCurrentClient\(\)""").findAll(screenPlanFactory).count())
+        val normalizedScreenPlanFactory = screenPlanFactory.replace(Regex("\\s+"), " ")
+        assertTrue(normalizedScreenPlanFactory.contains("continueBorrow && scope.isActive && port.isCurrentClient() && !client.cancelled"))
+        assertTrue(normalizedScreenPlanFactory.contains("client.isConnectionCurrent(generation)"))
+        assertTrue(normalizedScreenPlanFactory.contains("!client.modes.phoneOwnsScreen && client.modes.screenBorrowTicket != null"))
     }
 
     private fun functionBody(

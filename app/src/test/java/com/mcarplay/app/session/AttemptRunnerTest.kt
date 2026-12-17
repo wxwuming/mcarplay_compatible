@@ -1,3 +1,4 @@
+/** 回放单轮端点交接、发现时丢网、配对和建立媒体会话前的取消边界。 */
 package com.mcarplay.app.session
 
 import android.content.Context
@@ -10,6 +11,7 @@ import com.mcarplay.app.diagnostics.ConnectionMilestone
 import com.mcarplay.app.diagnostics.ConnectionStage
 import com.mcarplay.app.diagnostics.DiagnosticCode
 import com.mcarplay.app.iap2.Iap2SenderSession
+import com.mcarplay.app.iap2.ReceiverProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
@@ -26,9 +28,39 @@ class AttemptRunnerTest {
     private val context: Context by lazy { RuntimeEnvironment.getApplication() }
     private val observation = ReceiverObservation(binding = "runner-binding", epoch = 3, session = 2)
 
+    /** 正常路径仍只发现一次。无入参，无返回值。 */
     @Test
-    fun a3PrepareRunsDiscoveryPairingSetupInOrder() {
+    fun a3PrepareRunsDiscoveryPairingSetupInOrder() = assertDiscoverySequence()
+
+    /** 同一丢网行为不依赖接收端品牌，重复丢网必须退出。无入参，无返回值。 */
+    @Test
+    fun discoveryRestartsOnceWithoutPairingOnALostNetwork() {
+        val receivers =
+            listOf(
+                ReceiverProfile.Signals(),
+                ReceiverProfile.Signals(manufacturer = "Mercedes-Benz", model = "MB_D-M2-6"),
+                ReceiverProfile.Signals(manufacturer = "Volkswagen", model = "VW4131"),
+            )
+        for (receiver in receivers) {
+            assertDiscoverySequence(receiver, loseInvite = true)
+            assertDiscoverySequence(receiver, loseInvite = true, loseResolution = true)
+        }
+    }
+
+    /**
+     * 按顺序回放网络事件并校验配对次数。
+     * @param receiver 接收端身份，仅用作协议输入。
+     * @param loseInvite 第一次邀请等待期间丢网。
+     * @param loseResolution 再发现拿到解析结果时再次丢网。
+     * @return 无返回值。
+     */
+    private fun assertDiscoverySequence(
+        receiver: ReceiverProfile.Signals = ReceiverProfile.Signals(),
+        loseInvite: Boolean = false,
+        loseResolution: Boolean = false,
+    ) {
         val events = mutableListOf<String>()
+        var interrupted = false
         lateinit var scope: RealAttemptScope
         var drainSawPublishedBinding = false
         val registry = AttemptRegistry()
@@ -42,6 +74,15 @@ class AttemptRunnerTest {
             )
         val network =
             object : AttemptNetworkPort {
+                /** 读取当前绑定。@return 是否已失效。 */
+                override fun discoveryInterrupted(): Boolean = interrupted
+
+                /** 模拟同网恢复。@param attempt 被恢复的轮次。@return 是否仍可继续。 */
+                override fun recoverDiscovery(attempt: Attempt): Boolean {
+                    events += "recover"
+                    return attempt.scope.isActive
+                }
+
                 override fun endpointSelfContained(endpoint: Iap2SenderSession.CarPlayEndpoint): Boolean = false
 
                 override fun hasUsableAddresses(endpoint: Iap2SenderSession.CarPlayEndpoint): Boolean = true
@@ -50,6 +91,7 @@ class AttemptRunnerTest {
                     attempt: Attempt,
                     timeoutMillis: Long,
                 ): Boolean {
+                    interrupted = loseInvite && events.isEmpty()
                     events += "awaitInvite"
                     return true
                 }
@@ -58,6 +100,7 @@ class AttemptRunnerTest {
                     attempt: Attempt,
                     allowGatewayFallback: Boolean,
                 ): Iap2SenderSession.CarPlayEndpoint {
+                    interrupted = loseResolution
                     events += "resolve"
                     return attempt.input.endpoint
                 }
@@ -150,7 +193,15 @@ class AttemptRunnerTest {
             AttemptRunner(
                 session = session,
                 network = network,
-                join = NoopJoin,
+                join =
+                    object : AttemptJoinPort by NoopJoin {
+                        /** 模拟重新公告。@param attempt 当前轮次。@return 能否重新发现。 */
+                        override fun prepareDiscovery(attempt: Attempt): Boolean {
+                            events += "restart"
+                            interrupted = false
+                            return attempt.scope.isActive
+                        }
+                    },
                 clients = clients,
                 lifecycle = lifecycle,
                 prefs =
@@ -164,29 +215,37 @@ class AttemptRunnerTest {
                 initialSetupWindowMs = 30_000L,
             )
         scope = RealAttemptScope("attempt-runner", observation)
-        val attempt = session.activateAttempt(input(), scope)
+        val attempt = session.activateAttempt(input().copy(endpoint = endpoint().copy(receiverSignals = receiver)), scope)
         val facts = AttemptRunFacts()
 
         val prepared = runner.prepare(attempt, facts)
 
+        val recovery = if (loseInvite) listOf("awaitInvite", "recover", "restart") else emptyList()
+        if (loseResolution) {
+            assertEquals(null, prepared)
+            assertEquals(null, slot.current)
+            assertEquals(recovery + listOf("awaitInvite", "resolve"), events)
+            return
+        }
         assertNotNull(prepared)
         assertSame(scope, registry.activeScope())
         assertSame(scope, registry.scopeForClient(prepared!!.client))
         assertTrue(scope.isActive)
         assertTrue(facts.airPlayConnected.get())
         assertEquals(
-            listOf(
-                "awaitInvite",
-                "resolve",
-                "mergePending",
-                "retireRound",
-                "setBtSessionActive=true",
-                "create",
-                "drainPending",
-                "runPairing",
-                "runSetup",
-                "updateIdentityWarning",
-            ),
+            recovery +
+                listOf(
+                    "awaitInvite",
+                    "resolve",
+                    "mergePending",
+                    "retireRound",
+                    "setBtSessionActive=true",
+                    "create",
+                    "drainPending",
+                    "runPairing",
+                    "runSetup",
+                    "updateIdentityWarning",
+                ),
             events,
         )
         assertTrue("drain 之前 client 必须已发布到槽与 registry", drainSawPublishedBinding)

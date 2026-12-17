@@ -1,3 +1,4 @@
+/** 校验会话提示、确认框及状态更新均经受控端口按序传递。 */
 package com.mcarplay.app.architecture
 
 import org.junit.Assert.assertFalse
@@ -39,6 +40,8 @@ class SessionUiPortSourceContractTest {
             "ensureWifiEnabledSilently",
             "waitForCarSsid",
             "joinCarWifiSpecifier",
+            "markProjectionJoined",
+            "recoverDiscovery",
             "specifierQuickFallback",
             "specifierDeepFallback",
             "bindExistingCarWifi",
@@ -243,9 +246,11 @@ class SessionUiPortSourceContractTest {
 
     @Test
     fun specifierResultWritesTheJoinedHintOnBothRoutes() {
-        val code = KotlinSource.scan(producerBody("joinCarWifiSpecifier")).code
-        val joinedCount = Regex("""ui\.phase\(t\(R\.string\.sc_joined\)\)""").findAll(code).count()
-        assertTrue("specifier 成功与系统已连近路必须各写一次 sc_joined（当前共两处）", joinedCount == 2)
+        val joined = Regex("""markProjectionJoined\(wifi\.ssid\)""")
+        requireContains(code("markProjectionJoined"), "ui.phase(t(R.string.sc_joined))", "绑定成功必须更新连接提示")
+        assertTrue("发现恢复成功也要写一次 sc_joined", joined.findAll(code("recoverDiscovery")).count() == 1)
+        val code = code("joinCarWifiSpecifier")
+        assertTrue("specifier 成功与系统已连近路必须各写一次 sc_joined", joined.findAll(code).count() == 2)
         requireContains(
             code,
             "if (bindExistingCarWifi(connector, wifi.ssid, sleepFn = sleepFn, isCancelled = isCancelled) != null)",

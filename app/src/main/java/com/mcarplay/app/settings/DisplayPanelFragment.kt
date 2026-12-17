@@ -13,6 +13,7 @@ import com.mcarplay.app.SessionController
 import com.mcarplay.app.audio.AudioDuckingPrefs
 import com.mcarplay.app.bt.AutoConnectPrefs
 import com.mcarplay.app.compat.CompatibilityPrefs
+import com.mcarplay.app.compat.ScreenBorrowMode
 import com.mcarplay.app.compat.ScreenReturnStrategy
 
 /**
@@ -159,14 +160,7 @@ class DisplayPanelFragment : SettingsPanelFragment() {
             CompatibilityPrefs.setTranscodeOnGeometryMismatch(ctx, enabled)
             hostToast(getString(if (enabled) R.string.sf_transcode_mismatch_on else R.string.sf_transcode_mismatch_off))
         }
-        bindToggle(
-            view.findViewById(R.id.btnScreenBorrowReleaseOn),
-            view.findViewById(R.id.btnScreenBorrowReleaseOff),
-            CompatibilityPrefs.screenBorrowRelease(ctx),
-        ) { enabled ->
-            CompatibilityPrefs.setScreenBorrowRelease(ctx, enabled)
-            hostToast(getString(R.string.lay_next_connection))
-        }
+        bindScreenBorrowChoice(view)
 
         val wiredUsbSection = view.findViewById<View>(R.id.experimentalWiredUsbSection)
         if (BuildConfig.FLAVOR == "remote") {
@@ -351,6 +345,50 @@ class DisplayPanelFragment : SettingsPanelFragment() {
         }
         fps30.setOnClickListener { applyFps(30) }
         fps60.setOnClickListener { applyFps(60) }
+    }
+
+    /** 在根视图 [view] 绑定互斥的暂停、持续发送及释放策略，只保存下次连接偏好，无返回值。 */
+    private fun bindScreenBorrowChoice(view: View) {
+        val context = requireContext()
+        val description = view.findViewById<TextView>(R.id.txtScreenBorrowModeDesc)
+        val buttons =
+            listOf(
+                ScreenBorrowMode.PAUSE to view.findViewById<TextView>(R.id.btnScreenBorrowPause),
+                ScreenBorrowMode.CONTINUE to view.findViewById<TextView>(R.id.btnScreenBorrowContinue),
+                ScreenBorrowMode.RELEASE to view.findViewById<TextView>(R.id.btnScreenBorrowRelease),
+            )
+        var current = CompatibilityPrefs.screenBorrowMode(context)
+
+        /** 按当前偏好刷新所有选项的底色和文字色，无返回值。 */
+        fun refresh() {
+            buttons.forEach { (mode, button) ->
+                val selected = mode == current
+                button.setBackgroundResource(if (selected) R.drawable.bg_segment_sel else R.drawable.bg_segment)
+                button.setTextColor(context.getColor(if (selected) R.color.ui_on_accent else R.color.ui_text_secondary))
+            }
+            val needsCarWithConfirmation =
+                current == ScreenBorrowMode.RELEASE && !CompatibilityPrefs.screenBorrowReleaseCarWithEnabled(context)
+            description.setText(
+                if (needsCarWithConfirmation) R.string.lay_screen_borrow_legacy_confirm else R.string.lay_screen_borrow_mode_desc,
+            )
+        }
+        refresh()
+        buttons.forEach { (mode, button) ->
+            button.setOnClickListener {
+                if (current == mode) {
+                    if (mode == ScreenBorrowMode.RELEASE && !CompatibilityPrefs.screenBorrowReleaseCarWithEnabled(context)) {
+                        CompatibilityPrefs.confirmScreenBorrowReleaseCarWith(context)
+                        hostToast(getString(R.string.lay_screen_borrow_carwith_enabled))
+                        refresh()
+                    }
+                    return@setOnClickListener
+                }
+                current = mode
+                CompatibilityPrefs.setScreenBorrowMode(context, mode)
+                refresh()
+                hostToast(getString(R.string.lay_next_connection))
+            }
+        }
     }
 
     /** 将开启项 [on] 和关闭项 [off] 初始化为 [initial]，仅在值改变时触发 [onChange]，无返回值。 */

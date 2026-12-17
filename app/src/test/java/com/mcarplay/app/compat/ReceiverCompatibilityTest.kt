@@ -674,7 +674,7 @@ class ReceiverCompatibilityTest {
 
     /** 验证借屏实验不依赖品牌，且不覆盖通用预设及既有回屏策略，无返回值。 */
     @Test
-    fun screenBorrowReleaseIsOptInAndDoesNotOverrideReturnRules() {
+    fun screenHandoffReleaseIsOptInAndDoesNotOverrideReturnRules() {
         val receivers =
             listOf(
                 ReceiverProfile.Signals(),
@@ -683,13 +683,40 @@ class ReceiverCompatibilityTest {
             )
         for (signals in receivers) {
             val policy = ReceiverCompatibility.resolve(signals, preset = VehiclePreset.AUTO)
-            assertFalse(ReceiverCompatibility.allowScreenBorrowRelease(policy, VehiclePreset.AUTO, enabled = false))
-            assertTrue(ReceiverCompatibility.allowScreenBorrowRelease(policy, VehiclePreset.AUTO, enabled = true))
-            assertFalse(ReceiverCompatibility.allowScreenBorrowRelease(policy, VehiclePreset.GENERIC, enabled = true))
+            assertFalse(ReceiverCompatibility.allowScreenHandoffRelease(policy, VehiclePreset.AUTO, enabled = false))
+            assertTrue(ReceiverCompatibility.allowScreenHandoffRelease(policy, VehiclePreset.AUTO, enabled = true))
+            assertFalse(ReceiverCompatibility.allowScreenHandoffRelease(policy, VehiclePreset.GENERIC, enabled = true))
+            assertFalse(ReceiverCompatibility.allowScreenBorrowContinue(policy, VehiclePreset.AUTO, enabled = false))
+            assertTrue(ReceiverCompatibility.allowScreenBorrowContinue(policy, VehiclePreset.AUTO, enabled = true))
+            assertFalse(ReceiverCompatibility.allowScreenBorrowContinue(policy, VehiclePreset.GENERIC, enabled = true))
+            assertFalse(
+                ReceiverCompatibility.allowScreenHandoffRelease(
+                    policy.copy(rebuildScreenOnResourceReturn = true),
+                    VehiclePreset.AUTO,
+                    enabled = true,
+                ),
+            )
+            assertFalse(
+                ReceiverCompatibility.allowScreenBorrowContinue(
+                    policy.copy(rebuildScreenOnResourceReturn = true),
+                    VehiclePreset.AUTO,
+                    enabled = true,
+                ),
+            )
+            for (strategy in ScreenReturnStrategy.entries.filterNot { it == ScreenReturnStrategy.OFF }) {
+                assertFalse(
+                    ReceiverCompatibility.allowScreenBorrowContinue(
+                        policy.copy(screenReturn = strategy),
+                        VehiclePreset.AUTO,
+                        enabled = true,
+                    ),
+                )
+            }
         }
         val excluded = ReceiverProfile.Signals(manufacturer = "SAIC", model = "ROEWE", srcvers = "490.0")
         val policy = ReceiverCompatibility.resolve(excluded, preset = VehiclePreset.AUTO)
-        assertFalse(ReceiverCompatibility.allowScreenBorrowRelease(policy, VehiclePreset.AUTO, enabled = true))
+        assertFalse(ReceiverCompatibility.allowScreenHandoffRelease(policy, VehiclePreset.AUTO, enabled = true))
+        assertFalse(ReceiverCompatibility.allowScreenBorrowContinue(policy, VehiclePreset.AUTO, enabled = true))
     }
 
     @Test

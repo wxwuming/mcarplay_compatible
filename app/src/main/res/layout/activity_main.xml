@@ -1400,7 +1400,7 @@
                             app:tint="@color/ui_text_secondary" />
             </LinearLayout>
 
-            <!-- 免责声明（只读重看；首次启动的强制接受是独立弹窗） -->
+            <!-- 免责声明：可从设置重看；新启动时也会显示。 -->
             <LinearLayout
                 android:id="@+id/btnDisclaimer"
                 android:layout_width="match_parent"

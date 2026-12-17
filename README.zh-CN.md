@@ -2,7 +2,7 @@
 
 <img src="docs/branding/mcarplay-icon.png" align="right" width="88" height="88" alt="mcarplay 应用图标">
 
-**简体中文** · [English](README.md) · [下载 APK](https://github.com/wxwuming/mcarplay_compatible/releases) · [问题反馈](https://github.com/wxwuming/mcarplay_compatible/issues) · [更新日志](CHANGELOG.md)
+**简体中文** · [English](README.en.md) · [下载 APK](https://github.com/wxwuming/mcarplay_compatible/releases) · [问题反馈](https://github.com/wxwuming/mcarplay_compatible/issues) · [更新日志](CHANGELOG.md)
 
 [![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)](#安装和连接)
 [![MIT 许可证](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -10,8 +10,8 @@
 **让支持无线 CarPlay 的车机显示小米 CarWith。** 把 **mcarplay** 安装在手机上，即可尝试将导航和音乐传到车机，
 用车机触屏操作 CarWith。车机显示的是小米车联界面，不是 iOS 桌面。
 
-[wxwuming/mcarplay_compatible](https://github.com/wxwuming/mcarplay_compatible) 是 [@wxwuming](https://github.com/wxwuming) 基于
-[wangxso/mcarplay](https://github.com/wangxso/mcarplay) 独立维护的兼容性分支，重点关注蓝牙回连、车机画面恢复和不同接收端的适配。
+[wxwuming/mcarplay_compatible](https://github.com/wxwuming/mcarplay_compatible) 是基于
+[wangxso/mcarplay](https://github.com/wangxso/mcarplay) 的兼容性分支。[@wxwuming](https://github.com/wxwuming) 独立开发、测试并维护本分支的修改，重点关注蓝牙回连、车机画面恢复和不同接收端的适配。
 应用名称仍为 `mcarplay`，标准版包名仍为 `com.mcarplay.app`。**本分支独立发布，应用内更新只从本仓库获取。**
 
 > 项目处于实验阶段。请在停车状态下配置和测试。Android 版本达标、车型出现在设置中，都不代表已经通过实车验证。
@@ -33,6 +33,8 @@
 3. 在 **画面来源** 中选择下表中的一种，按需开启声音。点 **启动连接**，按手机和车机提示确认连接及加入热点。
 4. 画面出现后，分别检查地图是否刷新、音乐能否从车机播放、点击和滑动是否准确。切换画面来源前请先断开连接。
 
+首次启动应用时会显示可直接关闭的安全与许可声明，不设倒计时或强制接受；也可在 **设置 → 免责声明** 重看。
+
 | 画面来源 | 能看到什么 | 使用条件 |
 | --- | --- | --- |
 | **CarWith** | 小米车联的导航、媒体和应用界面 | 先断开其他 CarLife 接收端。原生音频无需额外录屏授权。缺少公开入口的旧版 CarWith 可能需要手动启动原厂会话。 |
@@ -40,6 +42,14 @@
 
 自绘界面的通知使用权用于显示曲目和封面，电话权限用于显示各 SIM 卡的信号和网络制式，两者都不是使用 CarWith 的前提。
 默认情况下，车机 Wi-Fi 只供投屏，其他应用使用 Android 选择的网络。**优先使用车机网络** 需要 Shizuku，下次连接生效。
+
+### 维护者记录的用户报告组合
+
+| 手机与组件 | 车机 | 已观察结果与边界 |
+| --- | --- | --- |
+| Redmi K80 Pro（24122RKC7C，Android 17；HyperOS 完整版本未知）；CarWith 4.0.23-20261016、CarLife 8.8.5 (274) | 奔驰 MBUX（`MB_D-M2-6 / 5.0.0 / 320.17.8`，1748×720） | 用户反馈在自绘车机 UI 画面源下，多次主屏交接释放与归还恢复后未再卡死。该轮日志确认 `dashboard` 源而非 CarWith 原生视频源，且应用侧视频发送不等于车机显示、可听声音或触控已验证；原生 CarWith 画面源在这组硬件上的交接仍待单独实测。 |
+
+这是本分支 MBUX 交接记录中唯一有明确设备与版本信息的组合，不是通用兼容清单；CarWith 原生视频源仍需在该车实测。详情见[本分支设备记录](docs/CARWITH-ENTRY-FINDINGS.md)。
 
 ### 检测并记住当前车机
 
@@ -62,9 +72,10 @@
 | 现象 | 建议先做什么 |
 | --- | --- |
 | 蓝牙已配对，点 CarPlay 只转圈 | 先保留配对。启动 mcarplay 连接后，在车机的 CarPlay 设备列表里点选手机。若提示等待车机回连，保持运行约 60 秒，不要反复停止或重新配对。 |
-| 车机热点提示无互联网 | 投屏本身不需要外网。如果加入热点失败且系统已经连上该热点，检查 WLAN，必要时忘记热点再重连。 |
+| 车机热点提示无互联网 | 投屏无需车机联网。打开手机 WLAN 和移动数据，保持 **优先使用车机网络** 关闭。如果系统总是自动加入该热点，可只关闭该热点的自动连接。 |
+| 已加入热点，但查找车机时断开 | 停车后将应用保持在前台。若提示投屏 Wi-Fi 已断开，可点 **重试**，仅重新申请一次投屏专用网络。再次断开请导出诊断报告。 |
 | 接收端要求手机真实蓝牙地址 | 在 **连接准备 → 本机蓝牙地址** 填入手机系统设置里的地址，也可授权 Shizuku 自动读取。不要把地址发到公开 Issue。 |
-| 自绘界面定格，音乐继续，或退出原车影像后卡在 CarPlay | 先在手机上停止连接。停车后可按下表单独试用“借屏时释放视频流”。记录退出影像的时间、是自动返回还是点选图标、画面和触控是否恢复，以及能否切回原车主页。 |
+| 切到原车主页或影像后，原车界面与投屏都无响应 | 先在手机上停止连接。MBUX 的默认暂停和持续发送试验曾卡死；后续自绘源的交接释放试验由车主报告多次成功，但不代表 CarWith 原生画面源已实车验证。实验仍默认关闭。若要验证原生源，只在停车、P 挡并拉驻车制动后按[步骤](docs/SCREEN-RETURN-DIAGNOSTICS.md)测一次普通主页往返；异常立即从手机停止，不测试影像。 |
 
 <details>
 <summary>兼容兜底与实验开关：仅针对对应症状试用</summary>
@@ -73,7 +84,8 @@
 
 | 选项 | 使用条件与风险 |
 | --- | --- |
-| 借屏时释放视频流 | 仅限自绘车机 UI，车型选自动。车机独占主屏时只停止视频，保留声音；明确归还后重建视频。不会强抢主屏，仍待实车验证。 |
+| 车机借屏时的视频 → 持续发送 | 默认选“暂停”。车型选自动时，原生 CarWith 和自绘可在高约束临时借屏时保持已有视频传输，不主动请求接管；普通接管仍暂停，归还后刷新配置和 IDR。12 月 17 日 MBUX 自绘试验持续发送仍定格，不是已确认的修复。不能保证车机会隐藏收到的视频。不要在这台车重复失败试验，请停止投屏并改回暂停；本车不要测试影像交接。 |
+| 车机接管主屏时的视频 → 交接时释放屏幕流 | 与持续发送互斥，车型选自动。新版本首次选择“释放”即明确启用自绘和 CarWith 原生源；旧版本已保存的“释放”不会静默扩大范围，在设置里再点一次已选中的“交接时释放”即可确认原生源。收到主屏 TAKE 或有效高约束 BORROW 并成功应答时，只释放 CarPlay 屏幕流；CarWith 源会话、音频和控制保持，暂停期间不向已关闭的屏幕发送端转发视频。明确归还或允许的 `requestUI` 后重新建流，并从新的 IDR 恢复；不会超时抢屏。用户报告 MBUX 自绘源下交接往返成功，原生 CarWith 尚无实车结果。默认暂停，测试仅限安全停车时一次普通主页往返，异常立即从手机停止、不测影像。 |
 | 源画面尺寸不符时直接转码 | CarWith 画面黑屏或拉伸，且源尺寸与车机协商尺寸不符时试用。手机端转码会增加发热和耗电。 |
 | 音频格式未声明时仍尝试 | 车机能播放声音但未声明可用媒体格式时尝试 PCM 48 kHz，可能无声或断开。 |
 | 配对失败后尝试明文 | 仅在确认旧接收端只接受明文时使用。普通配对失败后尝试一次未加密会话；收到 403 不降级。 |
@@ -90,6 +102,8 @@
 复现后在 **诊断** 页导出脱敏报告，检查内容后再上传。应用意外退出时请重新打开并立即导出，不要先清数据或重装。标准版不会自动上传报告。
 **不要公开 `remote/debug` 的未脱敏报告、原始抓包、配对密钥、车架号或精确位置。** 详见[诊断与错误码](docs/DIAGNOSTICS.md)。
 
+如果此前已遇到原车影像退出后定格，请参考[停车取证步骤](docs/SCREEN-RETURN-DIAGNOSTICS.md)：固定画面来源和暂停策略，只回报之前那次操作中影像退出、自动/手动返回及首次定格的大致时间，再长按日志导出图标发送完整脱敏报告；不要为了补日志重测影像，也不要在驾驶中试验。
+
 ## 界面与测试记录
 
 手机端包含连接、设置和诊断三个标签，可在设置中切换简体中文和英文。下图来自 Android 模拟器。
@@ -100,7 +114,7 @@
 
 深色界面：[连接](docs/screenshots/ui-connect-dark.png) · [设置](docs/screenshots/ui-settings-dark.png) · [诊断](docs/screenshots/ui-diagnostics-dark.png) · [车机显示设置](docs/screenshots/ui-display-dark.png)
 
-以下是从上游保留的测试资料，不代表本分支的发行包已经复测，也不是车型支持清单。
+以下是从上游保留的历史测试资料，不代表本分支的发行包已复测，也不是车型支持清单；本分支维护者的设备记录见上方实测组合和[日期记录](docs/CARWITH-ENTRY-FINDINGS.md)。
 
 - **手机端**：[HyperOS OS1–OS4 出流矩阵](docs/screenshots/carwith-hyperos-carlife-matrix-2026-11-04.png) 记录模拟器上 CarWith 能否持续输出视频，不验证车机解码、声音或触控。
 - **台架**：可在另一台 Android 设备上运行 [DiPlay](https://github.com/shihabal3amri/DiPlay)，或在 Windows 上运行 [WinPlay](https://github.com/Roylyl/WinPlay)。参考 [DiPlay 照片](docs/screenshots/diplay-carwith-photo.jpg) 和 [WinPlay 截图](docs/screenshots/winplay-1.2.4-video-output.png)。

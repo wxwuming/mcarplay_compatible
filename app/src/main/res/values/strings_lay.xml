@@ -2,8 +2,6 @@
 <!-- 设置面板等布局使用的简体中文文案。 -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh-rCN">
     <string name="lay_display">显示</string>
-    <string name="lay_disclaimer_intro">首次使用前请完整阅读。接受后可在主界面底部随时重看。</string>
-    <string name="lay_decline">放弃使用</string>
     <string name="cd_back">返回</string>
     <string name="cd_bt_device">蓝牙设备</string>
     <string name="lay_display_desc">视频流按车机分辨率的百分比编码画面。分辨率改动下次连接起效；帧率为推流刷新频率，切换实时生效。</string>
@@ -39,8 +37,13 @@
     <string name="lay_no_paired">暂无已配对设备——请在下方扫描并点击配对</string>
     <string name="lay_nearby">附近的设备</string>
     <string name="lay_rescan">重新扫描</string>
-    <string name="lay_screen_borrow_release">实验：借屏时释放视频流</string>
-    <string name="lay_screen_borrow_release_desc">默认关，仅用于自绘车机 UI。若画面定格但声音正常、无法回到原车主页，可停车后试用。车机请求独占主屏时停止视频流，归还后重建。建议车型选自动，下次连接生效。若黑屏或断开，请关闭后重连。</string>
+    <string name="lay_screen_borrow_mode">实验：车机接管主屏时的视频</string>
+    <string name="lay_screen_borrow_pause">暂停（默认）</string>
+    <string name="lay_screen_borrow_continue">持续发送</string>
+    <string name="lay_screen_borrow_release">交接时释放 CarPlay 屏幕流</string>
+    <string name="lay_screen_borrow_mode_desc">三选一，下次连接生效，默认暂停。持续发送适用于 CarWith 和自绘：只在高约束临时借屏时保持已有视频传输，不主动请求接管；普通 TAKE 仍暂停。首次选择“交接时释放”即明确启用自绘与 CarWith 原生源；旧版本已保存的“释放”不会静默扩大范围，需在设置里再点一次已选中的选项确认原生源。收到主屏 TAKE 或优先级 500、禁止取消归还的 BORROW 并成功应答后，实验只关闭 CarPlay 屏幕流；CarWith 源会话、音频和控制仍保持，暂停期间不向已关闭的发送端转发视频。明确归还或允许的 requestUI 后重建屏幕流，并从新 IDR 恢复，不按超时抢屏。MBUX 自绘源有车主报告交接往返成功；原生 CarWith 源仅有代码回归，尚未实车验证。车型选自动。仅在安全停车状态测试一次普通主页往返；原车界面异常时立即从手机停止连接，不要测试倒车影像或行驶中试用。</string>
+    <string name="lay_screen_borrow_legacy_confirm">此释放选项来自旧版本。为避免静默扩大到 CarWith 原生源，原有选择暂不作用于 CarWith；轻点已选中的“交接时释放”以确认启用，或改选“暂停”。该原生源实验仍未经实车验证，停车时最多测试一次普通主页往返；异常立即断开，不要测试影像。</string>
+    <string name="lay_screen_borrow_carwith_enabled">已为 CarWith 原生源确认交接释放实验，下次连接生效</string>
     <string name="lay_passat_return">实验：帕萨特回主界面再进 CarPlay</string>
     <string name="lay_passat_off">关闭</string>
     <string name="lay_passat_retry">失败重建</string>

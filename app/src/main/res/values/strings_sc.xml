@@ -3,7 +3,7 @@
     <string name="sc_cancelled">已取消连接</string>
     <string name="sc_disconnecting">正在断开（通知车机结束会话）…</string>
     <string name="sc_hotspot_lost">车机热点已断开（%1$s）</string>
-    <string name="sc_hotspot_lost_hint">车机热点 \"%1$s\" 已断开——请重新启动连接</string>
+    <string name="sc_hotspot_lost_hint">投屏 Wi-Fi “%1$s” 已断开。若未恢复，请停车后重试。</string>
     <string name="sc_bt_ready">蓝牙就绪，等待车机回连…</string>
     <string name="sc_bt_listener_conflict">检测到另一个 mcarplay 正在使用蓝牙，当前连接已停止</string>
     <string name="sc_bt_listener_conflict_hint">只保留一个 mcarplay 版本运行；正式版启动时会自动接管调试版的蓝牙监听</string>
@@ -74,6 +74,7 @@
     <string name="sc_audio_all_incompatible">本车机音频不兼容，下次连接将自动只推视频</string>
     <string name="sc_audio_profile_rejected">该音频档位导致断开，已记录；重连会自动换档</string>
     <string name="ma_legacy_carwith_setup">请在 CarWith 中选择“百度 CarLife”及无线连接，完成后返回 mcarplay</string>
-    <string name="sc_phone_join_failed_body">未能以手机流量优先模式加入“%1$s”。若系统 WLAN 已自动连上这个热点，可在 WLAN 设置中忘记它后重试，或打开「优先使用车机网络」后重新连接。</string>
-    <string name="sc_phone_join_failed_retry">未能加入车机热点。检查系统 WLAN，或切换网络模式后重试。</string>
+    <string name="sc_discovery_wifi_retry">查找车机时，投屏专用 Wi-Fi 已断开。是否仅为投屏重新连接一次？不会将车机热点设为手机上网网络。请停车后操作。</string>
+    <string name="sc_phone_join_failed_body">未能以手机流量优先模式加入“%1$s”。若系统 WLAN 已自动连上这个热点，可在 WLAN 设置中关闭该热点的自动连接后重试。无需让车机提供互联网。</string>
+    <string name="sc_phone_join_failed_retry">未能加入车机热点。请检查手机 WLAN 和车机的无线 CarPlay 后重试。</string>
 </resources>

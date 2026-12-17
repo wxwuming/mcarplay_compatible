@@ -28,6 +28,12 @@ The log switch controls display, not file diagnostics. Clearing the UI console
 does not erase report history. Long-pressing the log export icon includes larger,
 still-redacted recent runtime history.
 
+For a freeze after leaving the vehicle's camera view, use the
+[parked screen-return capture steps (Chinese)](SCREEN-RETURN-DIAGNOSTICS.md).
+Keep one display source and the default Pause policy, and report the actual camera
+exit time separately from an automatic return or a single manual CarPlay selection.
+Do not drive or repeatedly select reverse to obtain logs.
+
 ## Contents and retention
 
 - App version/code/flavor, APK SHA-256 and signing-certificate fingerprint identify
@@ -103,6 +109,24 @@ still-redacted recent runtime history.
   The resource declaration reason includes the last main-screen `transferType`
   (1 take, 2 untake, 3 borrow, 4 unborrow), not the receiver's `borrowID` or reason.
   Dispatch and an RTSP 200 each precede any receiver-side display confirmation.
+- `EVENT: 主屏输入` and `EVENT: 主屏事件` pair every screen command's input and
+  routing result by the same sequence. `attempt` reuses the timeline ID;
+  `uptimeMs` is the business callback's monotonic uptime, not wall time or elapsed
+  connection duration. They include the selected source, channel-install/current
+  connection generations, and observed before/after ownership, permanent ownership,
+  borrow-ticket presence and pending rebuild state. Queued declaration reasons
+  carry `screenEvent` / `attempt` through coalescing or stale-action rejection.
+  Dispatched means routed/queued, not acknowledged or displayed. A handler failure
+  retains the input and records only the exception type for these commands.
+  `modesChanged` responses/failures also include `declaredResources`, the exact
+  resource snapshot encoded in that request, and its target connection generation.
+  Input summaries whitelist protocol fields: IDs for loans are opaque even when
+  numeric, strings/data carry lengths, malformed containers carry type/count,
+  unknown keys are counted but not printed, and at most eight resource/app-state
+  entries are expanded with an explicit omitted count. First-command diagnostics
+  reuse this summary. The new observations do not request control, alter media or
+  add polling; output failures do not suppress routing. Local logging still has
+  I/O overhead. Use the existing media samples to check writes separately.
 - Audio teardown attribution keeps the measured interval after audio start. Durations
   below 10 s are written in milliseconds rather than rounded to `0s`, and a teardown is
   called the observed ~10 s link-watchdog shape only within an 8–12 s window; shorter

@@ -111,6 +111,10 @@ If it does not help, the screen goes black or the session disconnects, stop on t
 
 Export a redacted report from **Diagnostics** right after reproducing the issue. Review it before sharing. After a crash, reopen
 the app and export immediately, before clearing data or reinstalling. Standard builds never upload reports automatically.
+
+For a freeze after leaving the camera view, follow the [parked capture steps (Chinese)](docs/SCREEN-RETURN-DIAGNOSTICS.md):
+keep one display source and Pause, record camera exit, automatic/manual return and first-freeze times, then long-press
+the log export icon for the full retained, redacted report. Do not test while driving.
 **Do not post unredacted `remote/debug` reports, raw captures, pairing keys, VINs or precise locations.**
 See [diagnostics and error codes](docs/DIAGNOSTICS.md).
 

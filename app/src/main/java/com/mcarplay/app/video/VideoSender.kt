@@ -1,3 +1,4 @@
+/** 主屏视频的透传、编码、封装、输出门控与传输健康监测。 */
 package com.mcarplay.app.video
 
 import android.media.MediaCodec
@@ -66,10 +67,12 @@ class VideoSender(
     /** 首帧即走手机端转码（Baseline + 按 maxFPS 限帧），不等 forceKeyFrame 风暴。 */
     private val transcodeFromStart: Boolean = false,
     /**
-     * 主屏此刻是否归手机。归车机时暂停全部视频帧；归还后等新的 IDR 再恢复。
+     * 主屏此刻是否归手机。归车机时默认暂停全部视频帧；归还后等新的 IDR 再恢复。
      * 默认 true = 调用方未提供资源仲裁状态时不改变原行为。
      */
     private val phoneOwnsScreen: () -> Boolean = { true },
+    /** 独立于持屏权，仅允许已出帧的当前流在指定临时借用期间维持传输。 */
+    private val continueScreenBorrow: () -> Boolean = { false },
     /** 主屏归属导致的屏幕视频暂停/恢复；用于让诊断层区分“主动暂停”和“传输停滞”。 */
     private val onScreenOutputSuspended: (Boolean) -> Unit = {},
     /** 实验开关：源帧 SPS 尺寸与车机流尺寸不符时，首个源帧即启动手机端转码（无需等要帧风暴）。 */
@@ -326,7 +329,10 @@ class VideoSender(
     internal val isPassthroughResyncPending: Boolean
         get() = externalQueue.hasPendingDiscontinuity()
 
-    /** 转码路径：门控已确认暂停时不再解码/编码；读取失败按暂停处理，与 [admitScreenFrame] 一致。 */
+    /** 返回本发送端是否已实际出帧、未开始收尾且本轮借用仍允许继续发送。 */
+    private fun canContinueBorrow(): Boolean = framesSent > 0 && !quiescing.get() && !stopped.get() && continueScreenBorrow()
+
+    /** 返回转码是否应停止喂帧；借用中继续发送或还屏等待 IDR 时都不停止编码。 */
     private fun screenFeedPaused(): Boolean {
         val owns =
             try {
@@ -380,17 +386,16 @@ class VideoSender(
     }
 
     /**
-     * 主屏输出是否被扣住：手机不再持有主屏，或门控正在等新 IDR。
-     * 这两段本来就不写视频帧，健康监测必须短路，否则会把主动暂停误报成传输停滞。
+     * 返回是否因主屏策略停止输出。持续传输期间仍须检测写阻塞，等待新 IDR 时不报停滞。
      */
     private fun screenOutputHeld(): Boolean {
-        val owns =
+        val permitted =
             try {
-                phoneOwnsScreen()
+                phoneOwnsScreen() || canContinueBorrow()
             } catch (_: Exception) {
                 false
             }
-        if (!owns) return true
+        if (!permitted) return true
         return synchronized(screenOutputGate) { screenOutputGate.isHoldingOutput }
     }
 
@@ -992,10 +997,10 @@ class VideoSender(
     }
 
     /**
-     * 按主屏归属决定本帧是否发送。
-     *
-     * 暂停期间连 IDR 也不发：车机正在显示原车界面或倒车影像，任何视频帧都属于无意义流量。
-     * 归还后必须等新的 IDR，因为暂停前的参考帧已经无法接续。
+     * 按真实归属和本轮借屏策略门控。即使借屏时持续输出，车机也可能没有保留参考帧。
+     * @param keyFrame 当前帧是否为关键帧。
+     * @param passthrough 当前帧是否来自 CarWith 透传，决定恢复时重发哪套参数集。
+     * @return 本帧是否允许写入已有屏幕流。
      */
     internal fun admitScreenFrame(
         keyFrame: Boolean,
@@ -1003,20 +1008,25 @@ class VideoSender(
     ): Boolean {
         // 读取失败时按“车机持有”暂停：宁可晚一帧恢复，也不要把画面继续推给正在显示
         // 原车界面/倒车影像的车机（失败方向必须保守）。
-        val ownsScreen =
-            try {
-                phoneOwnsScreen()
-            } catch (error: Exception) {
-                if (screenOwnershipErrorLogged.compareAndSet(false, true)) {
-                    log("VIDEO: 主屏归属读取失败，按车机持有处理（暂停发帧）- ${error.message}")
-                }
-                false
+        var ownsScreen = false
+        var continueBorrow = false
+        try {
+            ownsScreen = phoneOwnsScreen()
+            continueBorrow = !ownsScreen && canContinueBorrow()
+        } catch (error: Exception) {
+            if (screenOwnershipErrorLogged.compareAndSet(false, true)) {
+                log("VIDEO: 主屏归属读取失败，按车机持有处理（暂停发帧）- ${error.message}")
             }
+        }
         val decision =
             synchronized(screenOutputGate) {
-                screenOutputGate.admit(ownsScreen, keyFrame, uptimeMs())
+                screenOutputGate.admit(ownsScreen, keyFrame, uptimeMs(), continueBorrow)
             }
         when (decision.transition) {
+            ScreenOutputGate.Transition.CONTINUING -> {
+                log("VIDEO: 借屏持续送帧已放行（此前已发 $framesSent 帧，主屏仍归车机）")
+            }
+
             ScreenOutputGate.Transition.PAUSED -> {
                 // 主动暂停不是传输停滞：在同一把锁内清空看门狗基线并作废未消费的补帧请求
                 invalidateHealthRequest()

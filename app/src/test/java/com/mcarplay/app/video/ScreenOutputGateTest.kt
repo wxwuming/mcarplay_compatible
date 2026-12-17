@@ -1,3 +1,4 @@
+/** 验证让屏、临时借用和归还时的帧门控与关键帧重试。 */
 package com.mcarplay.app.video
 
 import com.mcarplay.app.video.ScreenOutputGate.Transition
@@ -8,6 +9,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenOutputGateTest {
+    /** 持续送帧不抑制喂帧或健康检查，直接归还 IDR 仍触发参数重发，无返回值。 */
+    @Test
+    fun continuingBorrowDoesNotHoldOutputButStillReprimesOnImmediateIdr() {
+        val gate = ScreenOutputGate()
+        val borrowed = gate.admit(phoneOwnsScreen = false, keyFrame = false, nowMs = 0, continueBorrow = true)
+        assertTrue(borrowed.send)
+        assertEquals(Transition.CONTINUING, borrowed.transition)
+        assertFalse(gate.isHoldingOutput)
+        assertFalse(gate.isSuspended)
+        assertNull(gate.admit(false, true, ScreenOutputGate.DEFAULT_KEY_FRAME_RETRY_MS, continueBorrow = true).transition)
+        val returned = gate.admit(true, true, ScreenOutputGate.DEFAULT_KEY_FRAME_RETRY_MS)
+        assertEquals(Transition.RESUMED, returned.transition)
+        assertTrue(returned.send)
+        assertFalse(returned.requestKeyFrame)
+        assertEquals(0L, gate.skippedFramesTotal)
+    }
+
+    /** 接管、暂停中再借和还屏等帧中再借均不得通过实验放行视频，无返回值。 */
+    @Test
+    fun continuingBorrowCannotRestartHeldOutput() {
+        val gate = ScreenOutputGate()
+        assertTrue(gate.admit(false, false, 0, continueBorrow = true).send)
+        assertEquals(Transition.PAUSED, gate.admit(false, true, 0).transition)
+        assertFalse(gate.admit(false, true, 0, continueBorrow = true).send)
+        assertTrue(gate.isSuspended)
+        assertTrue(gate.admit(true, false, 0).requestKeyFrame)
+        assertFalse(gate.admit(false, false, 0, continueBorrow = true).send)
+        assertTrue(gate.isSuspended)
+        assertTrue(gate.admit(true, false, 0).requestKeyFrame)
+        assertTrue(gate.admit(true, true, 0).send)
+    }
+
     @Test
     fun phoneOwnedScreenPassesEveryFrame() {
         val gate = ScreenOutputGate()

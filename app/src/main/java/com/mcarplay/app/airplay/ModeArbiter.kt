@@ -4,7 +4,7 @@ package com.mcarplay.app.airplay
 /**
  * CarPlay 资源仲裁（主屏 resourceID=1、主音频 resourceID=2）的手机侧状态。
  *
- * 协议角色：车机用 `changeModes` 请求资源、用 `requestUI` 表示用户点了 CarPlay 图标；手机是仲裁方，
+ * 协议角色：车机用 `changeModes` 请求资源、用 `requestUI` 请求显示界面（可能源于用户点选）；手机是仲裁方，
  * 用 `modesChanged` 报告**当前**归属（entity：1=手机，2=车机）。旧实现无论车机说什么都回「手机持有」，
  * 帕萨特 2025（VW4211）2026-11-01 实测：
  * - 22:45 一轮 `/info modes` 里车机以 userInitiated(500) 优先级/约束持有主屏，手机开场直接宣称持有
@@ -77,11 +77,13 @@ internal class ModeArbiter {
     )
 
     /**
-     * 用户在车机上点了 CarPlay 图标：用户发起的拿回主屏。
+     * 按用户发起优先级处理车机的界面显示请求，不据此断言用户实际点选或影像已退出。
      *
      * 与 [onUserReturnedToCar] 对称：返回车机时主屏与主音频一起交还，重新进入时也必须
      * 一起拿回。只拿回主屏会让 `modesChanged` 继续报「主音频=车机」，车机不会播放
      * CarPlay 声音（艾瑞泽 8，2026-11-06：0x10021 返回车机后点图标重进无声）。
+     * @param takeAudio 本轮音频已运行时是否同时请求主音频，仍遵循其约束。
+     * @return 资源请求是否允许，以及沿用现有回屏流程的说明和动作意图。
      */
     @Synchronized
     fun onUserRequestedUi(takeAudio: Boolean = true): UiRequest {
@@ -100,7 +102,7 @@ internal class ModeArbiter {
         screen.borrowed = false
         screenBorrowTicket = null
         val rebuild = screenRelinquished
-        return UiRequest("用户点图标，拿回主屏（车机约束 $constraint ≤ userInitiated）$audioNote", retake = false, rebuildStream = rebuild)
+        return UiRequest("请求显示 UI，拿回主屏（车机约束 $constraint ≤ userInitiated）$audioNote", retake = false, rebuildStream = rebuild)
     }
 
     /** 用户发起重进 CarPlay 时顺带拿回主音频；约束高于 userInitiated（如倒车提示音）时不抢。 */

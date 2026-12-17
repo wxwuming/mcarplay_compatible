@@ -303,7 +303,7 @@ internal class EventCommandRouter(
                     }
                 output.enqueueModesAssert(
                     reason =
-                        "车机 requestUI（用户点了 CarPlay 图标，第 ${counters.requestUiCount} 次；" +
+                        "车机 requestUI（请求显示 UI，第 ${counters.requestUiCount} 次；" +
                             "${request.note}$audioSuffix）",
                     requestKeyFrame = request.allowed,
                     retakeScreen = request.retake,

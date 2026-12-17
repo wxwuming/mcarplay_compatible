@@ -2,14 +2,17 @@
 package com.mcarplay.app.session
 
 import com.mcarplay.app.airplay.AirPlayClient
+import com.mcarplay.app.airplay.ScreenCommandDiagnostics
 import com.mcarplay.app.carlife.CarLifeProtocol
 import com.mcarplay.app.video.VideoSender
 
 internal interface AttemptEventDashboard : EventCommandRouter.TouchTarget {
+    /** 将 [keyCode] Android 键值交给自绘输入目标，无返回值。 */
     fun key(keyCode: Int)
 }
 
 internal interface AttemptEventCarLife : EventCommandRouter.TouchTarget {
+    /** 向 CarLife 发送 [keyCode] 硬键，返回是否已发送。 */
     fun sendHardKey(keyCode: Int): Boolean
 }
 
@@ -18,6 +21,8 @@ internal interface AttemptEventCarLife : EventCommandRouter.TouchTarget {
  *
  * 将控制器原有的 `EventCommandRouter` 适配器装配与事件通道注册收口到 `session/`，
  * 每次连接只构造一个实例并通过窄端口活读动态资源，不缓存跨轮状态。
+ * @constructor 保存事件通道注册端口，不发起连接。
+ * @param connectEventChannel 用给定客户端、密钥、协商结果注册本轮命令回调。
  */
 internal class AttemptEventWiring(
     private val connectEventChannel: (AirPlayClient, ByteArray?, AirPlayClient.SetupInfo, (Map<*, *>) -> Unit) -> Unit = {
@@ -30,7 +35,7 @@ internal class AttemptEventWiring(
     },
 ) {
     /**
-     * 注册本轮唯一的命令路由，主屏事件只记录顺序、是否分发及资源归属。
+     * 注册本轮唯一的命令路由，主屏事件记录白名单输入、顺序、是否分发及资源归属。
      * @param scope 本轮生命周期。
      * @param setup 协商出的事件端口、显示和输入能力。
      * @param client 当前控制连接。
@@ -79,6 +84,8 @@ internal class AttemptEventWiring(
         onTouchSent: () -> Unit,
         onNightModeChanged: (Boolean) -> Unit,
     ): EventCommandRouter {
+        val channelGeneration = client.connectionGeneration
+        var screenEventSequence = 0
         // 每通道一个 router；媒体键边沿与旧轮隔离。
         val eventCommandRouter =
             EventCommandRouter(
@@ -119,12 +126,25 @@ internal class AttemptEventWiring(
                             )
                         }
 
+                        /**
+                         * 给排队声明附加事件关联，不改变控制动作。
+                         * @param reason 原声明起因。
+                         * @param requestKeyFrame 原补帧意图。
+                         * @param retakeScreen 原让出后拿回意图。
+                         * @param rebuildStream 原重建意图。
+                         * @return 无；由原控制端口排队执行。
+                         */
                         override fun enqueueModesAssert(
                             reason: String,
                             requestKeyFrame: Boolean,
                             retakeScreen: Boolean,
                             rebuildStream: Boolean,
-                        ) = enqueueModesAssert(reason, requestKeyFrame, retakeScreen, rebuildStream)
+                        ) = enqueueModesAssert(
+                            "$reason [screenEvent=$screenEventSequence attempt=${scope.id}]",
+                            requestKeyFrame,
+                            retakeScreen,
+                            rebuildStream,
+                        )
 
                         override fun runBackground(
                             name: String,
@@ -164,13 +184,37 @@ internal class AttemptEventWiring(
                 audioStreamRunning = audioStreamRunning,
                 resolveScreenReturnRebuild = resolveScreenReturnRebuild,
             )
-        var screenEventSequence = 0
         connectEventChannel(client, sessionKey, setup) { command ->
-            val routed = eventCommandRouter.onCommand(command)
             val type = command["type"] as? String
-            if (type == "changeModes" || type == "requestUI") {
-                val result = if (routed) "已分发 ${client.modes.describe()}" else "已忽略（会话已停止或更替）"
-                appendLog("EVENT: 主屏事件 #${++screenEventSequence} $type $result")
+            val screenEvent = type == "changeModes" || type == "requestUI"
+            val sequence = if (screenEvent) ++screenEventSequence else screenEventSequence
+            if (screenEvent) {
+                ScreenCommandDiagnostics.record(appendLog) {
+                    "EVENT: 主屏输入 #$sequence $type attempt=${scope.id} uptimeMs=${nowUptimeMillis()} " +
+                        "source=${if (useDashboard) "dashboard" else "carwith"} " +
+                        "channelGeneration=$channelGeneration currentGeneration=${client.connectionGeneration} " +
+                        "before=[${ScreenCommandDiagnostics.state(client.modes)}] ${ScreenCommandDiagnostics.describe(command)}"
+                }
+            }
+            val routed =
+                try {
+                    eventCommandRouter.onCommand(command)
+                } catch (error: Exception) {
+                    if (screenEvent) {
+                        ScreenCommandDiagnostics.record(appendLog) {
+                            "EVENT: 主屏事件 #$sequence $type 处理异常 type=${error.javaClass.simpleName} attempt=${scope.id}"
+                        }
+                    }
+                    throw error
+                }
+            if (screenEvent) {
+                ScreenCommandDiagnostics.record(appendLog) {
+                    val result =
+                        if (routed) "已分发 ${ScreenCommandDiagnostics.state(client.modes)}" else "已忽略（会话已停止或更替）"
+                    "EVENT: 主屏事件 #$sequence $type $result attempt=${scope.id} " +
+                        "uptimeMs=${nowUptimeMillis()} channelGeneration=$channelGeneration " +
+                        "currentGeneration=${client.connectionGeneration}"
+                }
             }
         }
         return eventCommandRouter

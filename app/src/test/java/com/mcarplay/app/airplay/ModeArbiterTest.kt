@@ -1,3 +1,4 @@
+/** 验证资源仲裁的初始归属、运行期借用/归还、约束与诊断说明。 */
 package com.mcarplay.app.airplay
 
 import org.junit.Assert.assertEquals
@@ -38,7 +39,10 @@ class ModeArbiterTest {
         arbiter.applyInitial(mapOf("resources" to listOf(resource(1, 1, 500, 500), resource(2, 1, 100, 100))))
         assertFalse(arbiter.phoneOwnsScreen)
         assertEquals(mapOf(1L to 2L, 2L to 1L), entities(arbiter))
-        assertFalse(arbiter.onUserRequestedUi().retake)
+        val request = arbiter.onUserRequestedUi()
+        assertFalse(request.retake)
+        assertTrue(request.note, request.note.contains("请求显示 UI"))
+        assertFalse(request.note, request.note.contains("用户点图标"))
         assertTrue(arbiter.phoneOwnsScreen)
         assertEquals(1L, arbiter.resourcesPayload().first()["permanentEntity"])
     }

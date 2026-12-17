@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -240,31 +241,141 @@ class AttemptEventWiringTest {
             dispatch(requestUi)
             assertTrue(nightModes.isEmpty())
             assertTrue(assertions.isEmpty())
-            assertTrue(logs.single().contains("#1 requestUI 已忽略"))
+            assertEquals(2, logs.size)
+            assertTrue(logs.first().contains("主屏输入 #1 requestUI"))
+            assertTrue(logs.last().contains("#1 requestUI 已忽略"))
 
             stale = false
             dispatch(mapOf("type" to "setNightMode", "nightMode" to true))
             assertEquals(listOf(true), nightModes)
             dispatch(mapOf("type" to "changeModes", "params" to ScreenBorrowReplay.request()))
+            val borrowInput = logs[logs.lastIndex - 1]
+            assertTrue(borrowInput, borrowInput.contains("主屏输入 #2 changeModes"))
+            assertTrue(borrowInput, borrowInput.contains("before=[主屏=手机"))
+            assertTrue(borrowInput, borrowInput.contains("resourceID=1, transferType=3, transferPriority=500"))
+            assertTrue(borrowInput, borrowInput.contains("source=carwith"))
+            assertTrue(borrowInput, borrowInput.contains("attempt=${scope.id} uptimeMs=4000"))
+            assertTrue(borrowInput, borrowInput.contains("channelGeneration=0 currentGeneration=0"))
             assertTrue(logs.last().contains("#2 changeModes 已分发 主屏=车机借用"))
+            assertTrue(logs.last().contains("resourceID=1, entity=2, permanentEntity=1"))
+            assertTrue(logs.last().contains("borrowTicket=true needsRebuild=true"))
             assertTrue(assertions.last().contains("主屏 transferType=${ModeArbiter.TRANSFER_BORROW}"))
+            assertTrue(assertions.last().contains("[screenEvent=2 attempt=${scope.id}]"))
             dispatch(requestUi)
             assertTrue(logs.last().contains("#3 requestUI 已分发 主屏=车机借用"))
             dispatch(mapOf("type" to "changeModes", "params" to ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW)))
+            assertTrue(logs[logs.lastIndex - 1].contains("主屏输入 #4 changeModes"))
+            assertTrue(logs[logs.lastIndex - 1].contains("resourceID=1, transferType=4"))
             assertTrue(logs.last().contains("#4 changeModes 已分发 主屏=手机"))
             assertTrue(assertions.last().contains("主屏 transferType=${ModeArbiter.TRANSFER_UNBORROW}"))
 
             scope.cancel(DiagnosticCode.USER_STOP)
             assertFalse(scope.isActive)
+            client.close()
             dispatch(mapOf("type" to "setNightMode", "nightMode" to false))
             dispatch(requestUi)
             assertTrue(logs.last().contains("#5 requestUI 已忽略"))
+            assertTrue(logs.last().contains("channelGeneration=0 currentGeneration=1"))
             assertEquals(3, assertions.size)
-            assertTrue((logs + assertions).none { it.contains("synthetic-id") || it.contains("borrowID") })
+            assertTrue((logs + assertions).none { it.contains("synthetic-id") })
             assertEquals(listOf(true), nightModes)
         } finally {
             client.close()
         }
+    }
+
+    /** 无入参；验证路由异常前已留输入，只记录异常类型且不吞原异常，无返回值。 */
+    @Test
+    fun screenInputSurvivesRouterFailureWithoutExposingExceptionMessages() {
+        val client = StreamPipelineTestSupport.client()
+        val scope = RealAttemptScope("event-wiring-error", observation)
+        val logs = mutableListOf<String>()
+        val failure = IllegalStateException("private-exception-content")
+        try {
+            val dispatch = wireScreenCommands(client, scope, { logs += it }, { throw failure })
+            try {
+                dispatch(mapOf("type" to "changeModes", "params" to ScreenBorrowReplay.request()))
+                fail("路由原异常必须继续交由事件读取入口处理")
+            } catch (error: IllegalStateException) {
+                assertSame(failure, error)
+            }
+            assertEquals(2, logs.size)
+            assertTrue(logs.first().contains("主屏输入 #1 changeModes"))
+            assertTrue(logs.last().contains("主屏事件 #1 changeModes 处理异常 type=IllegalStateException"))
+            assertTrue(logs.none { it.contains("private-exception-content") || it.contains("synthetic-id") })
+        } finally {
+            client.close()
+        }
+    }
+
+    /** 无入参；验证日志出口和格式化依赖失败均不阻止原资源分发，无返回值。 */
+    @Test
+    fun screenDiagnosticFailuresDoNotSuppressOriginalRouting() {
+        listOf(true, false).forEach { failSink ->
+            val client = StreamPipelineTestSupport.client()
+            val scope = RealAttemptScope("event-wiring-diagnostic-failure", observation)
+            var assertions = 0
+            try {
+                val dispatch =
+                    wireScreenCommands(
+                        client,
+                        scope,
+                        appendLog = { if (failSink) error("private-sink-error") },
+                        enqueue = { assertions++ },
+                        clock = { if (failSink) TEST_UPTIME_MS else error("private-clock-error") },
+                    )
+                dispatch(mapOf("type" to "changeModes", "params" to ScreenBorrowReplay.request()))
+                assertEquals(1, assertions)
+                assertFalse(client.modes.phoneOwnsScreen)
+                assertTrue(scope.isActive)
+            } finally {
+                client.close()
+            }
+        }
+    }
+
+    /**
+     * 为诊断失败回归装配真实路由，不读取全局当前媒体发送端。
+     * @param client 需要操作的本轮控制客户端。
+     * @param scope 该轮生命周期。
+     * @param appendLog 可注入失败的日志出口。
+     * @param enqueue 记录或拒绝排队资源声明。
+     * @param clock 可注入失败的单调时钟。
+     * @return 事件通道实际注册的处理回调。
+     */
+    private fun wireScreenCommands(
+        client: AirPlayClient,
+        scope: AttemptScope,
+        appendLog: (String) -> Unit,
+        enqueue: () -> Unit,
+        clock: () -> Long = { TEST_UPTIME_MS },
+    ): (Map<*, *>) -> Unit {
+        lateinit var dispatch: (Map<*, *>) -> Unit
+        AttemptEventWiring { _, _, _, onCommand -> dispatch = onCommand }.wire(
+            scope = scope,
+            setup = setup(),
+            client = client,
+            sessionKey = null,
+            isStaleClient = { false },
+            counters = FakeCounters(),
+            nowUptimeMillis = clock,
+            useDashboard = true,
+            currentDashboard = { null },
+            currentCarLife = { null },
+            currentVideoSender = { error("主屏诊断不得读取全局当前发送端") },
+            audioEnabled = { false },
+            audioStreamRunning = { false },
+            resolveScreenReturnRebuild = { it },
+            appendLog = appendLog,
+            routeCarMediaKey = { _, _ -> },
+            routeCarNavigationKey = { },
+            enqueueModesAssert = { _, _, _, _ -> enqueue() },
+            runBackground = { _, task -> task() },
+            retryAudioAfterClaimReturned = { },
+            onTouchSent = { },
+            onNightModeChanged = { },
+        )
+        return dispatch
     }
 
     private fun setup(
@@ -334,6 +445,9 @@ class AttemptEventWiringTest {
     }
 
     private companion object {
+        /** 诊断失败回归使用的固定单调时刻，单位毫秒。 */
+        const val TEST_UPTIME_MS = 4_000L
+
         val NAV_DESCRIPTOR =
             (
                 "05010908a101050909011500250175019501810275019507810105010901a100093009311581257f750895028102c0" +

@@ -1,3 +1,4 @@
+/** 使用真实 RTSP 回环检查会话、资源声明诊断、停止及重连，不依赖车辆报告。 */
 package com.mcarplay.app.airplay
 
 import com.mcarplay.app.audio.AudioCodec
@@ -28,6 +29,87 @@ import java.util.concurrent.TimeUnit
 
 /** 实际 RTSP 回环：检查发送数量、停止和重连，而非仅检查策略枚举。 */
 class AirPlayRecordLifecycleTest {
+    /** 无入参；验证首次真实事件入口复用白名单，数值借用标识和未知字段不被旧日志泄露，无返回值。 */
+    @Test
+    fun firstScreenCommandLogsUseTheSameOpaqueWhitelistAsThePerEventTrace() {
+        Peer().use { peer ->
+            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { eventServer ->
+                val logs = CopyOnWriteArrayList<String>()
+                val client = client(peer.port, chery = false, log = { logs += it })
+                val handled = CountDownLatch(2)
+                val commands =
+                    listOf(
+                        mapOf(
+                            "type" to "changeModes",
+                            "params" to
+                                mapOf(
+                                    "resources" to
+                                        listOf(
+                                            ScreenBorrowReplay.request().getValue("resources").single() +
+                                                mapOf("borrowID" to 987654321L, "private-field" to "private-value"),
+                                        ),
+                                ),
+                        ),
+                        mapOf("type" to "requestUI", "params" to mapOf("url" to "private-url", "private-field" to "private-value")),
+                    )
+                try {
+                    assertTrue(client.reconnect())
+                    client.connectEventChannel(
+                        null,
+                        AirPlayClient.SetupInfo(eventServer.localPort, 0, null, emptyList(), 1280, 720, null, 30),
+                    ) { handled.countDown() }
+                    eventServer.accept().use { connection ->
+                        val output = connection.getOutputStream()
+                        commands.forEachIndexed { index, command ->
+                            val body = BinaryPlist.encode(command)
+                            output.write(
+                                (
+                                    "POST /command RTSP/1.0\r\nCSeq: ${index + 1}\r\n" +
+                                        "Content-Type: application/x-apple-binary-plist\r\nContent-Length: ${body.size}\r\n\r\n"
+                                ).toByteArray() + body,
+                            )
+                        }
+                        output.flush()
+                        assertTrue(handled.await(2, TimeUnit.SECONDS))
+                        val shapes = logs.filter { it.startsWith("EVENT: 首次收到车机命令") }
+                        assertEquals(2, shapes.size)
+                        assertTrue(shapes.any { it.contains("borrowID=number") && it.contains("extraFields=1") })
+                        assertTrue(shapes.any { it.contains("url=str(11)") })
+                        assertTrue(logs.none { it.contains("987654321") || it.contains("private-") || it.contains("synthetic-id") })
+                    }
+                } finally {
+                    client.close()
+                }
+            }
+        }
+    }
+
+    /** 无入参；验证资源声明日志与实际编码的永久/临时归属一致且不携带借用标识，无返回值。 */
+    @Test
+    fun modesDiagnosticsDescribeThePayloadActuallySentWithoutChangingOwnership() {
+        Peer().use { peer ->
+            val logs = CopyOnWriteArrayList<String>()
+            val client = client(peer.port, chery = false, log = { logs += it })
+            try {
+                assertTrue(client.reconnect())
+                client.modes.onChangeModes(ScreenBorrowReplay.request())
+                val expectedResources = client.modes.resourcesPayload()
+                assertTrue(client.assertModes())
+                val command = BinaryPlist.parse(requireNotNull(peer.next()).body) as Map<*, *>
+                val params = command["params"] as Map<*, *>
+                assertEquals(expectedResources, params["resources"])
+                assertFalse(client.modes.phoneOwnsScreen)
+                val declaration = logs.single { it.startsWith("AIRPLAY: modesChanged（") }
+                assertTrue(declaration, declaration.contains("declaredResources=${PlistShape.describe(expectedResources)}"))
+                assertTrue(declaration, declaration.contains("generation=${client.connectionGeneration}"))
+                assertFalse(declaration, declaration.contains("synthetic-id"))
+                assertFalse(declaration, declaration.contains("borrowID"))
+            } finally {
+                client.close()
+            }
+        }
+    }
+
     @Test
     fun observedCheryStackSendsOnlyOneRecordPerSession() {
         Peer().use { peer ->
@@ -363,12 +445,22 @@ class AirPlayRecordLifecycleTest {
         }
     }
 
+    /**
+     * 构造指向测试回环的控制客户端。
+     * @param port 回环 RTSP 端口。
+     * @param chery 是否沿用既有奇瑞协议测试画像。
+     * @param signals 接收端身份事实。
+     * @param sourceVersion 模拟 AirPlay 版本。
+     * @param log 接收本客户端诊断日志。
+     * @return 尚未连接的控制客户端。
+     */
     private fun client(
         port: Int,
         chery: Boolean = true,
         signals: ReceiverProfile.Signals =
             if (chery) ReceiverProfile.Signals(manufacturer = "CHERY", model = "Tiggo") else ReceiverProfile.Signals(),
         sourceVersion: String? = if (chery) "320.17.7" else null,
+        log: (String) -> Unit = {},
     ): AirPlayClient {
         val endpoint =
             Iap2SenderSession.CarPlayEndpoint(
@@ -383,7 +475,7 @@ class AirPlayRecordLifecycleTest {
                 ipAddresses = listOf("127.0.0.1"),
                 receiverSignals = signals,
             )
-        return AirPlayClient(endpoint, log = {})
+        return AirPlayClient(endpoint, log = log)
     }
 
     internal class Connection(

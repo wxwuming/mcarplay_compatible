@@ -1194,6 +1194,13 @@ class AirPlayClient(
     internal val modes = ModeArbiter()
     private val initialScreenClaimAwaitingAck = AtomicBoolean(false)
 
+    /**
+     * 声明资源归属并记录本次实际编码的资源快照，接收端 200 不代表已显示画面。
+     * @param releaseScreen 本条声明是否暂时让出主屏，不修改仲裁器状态。
+     * @param expectedEpoch 只允许在该控制连接代次发送。
+     * @param acknowledgeInitialScreenClaim 成功声明手机持屏后是否消费初始接管许可。
+     * @return 接收端是否返回 200；失败或过期返回 false。
+     */
     fun assertModes(
         releaseScreen: Boolean = false,
         expectedEpoch: Long = connectionEpoch,
@@ -1239,7 +1246,10 @@ class AirPlayClient(
             val responseText =
                 if (response.isEmpty()) "" else " 应答体 " + ModesAckClassifier.describe(response, responseShape)
             val state = if (releaseScreen) "让出主屏，随后拿回" else modes.describe()
-            log("AIRPLAY: modesChanged（$state）[$statusLine]$responseText")
+            log(
+                "AIRPLAY: modesChanged（$state）[$statusLine]$responseText " +
+                    "generation=$expectedEpoch declaredResources=${PlistShape.describe(resources)}",
+            )
             val accepted = statusLine.contains("200")
             if (accepted &&
                 announcesPhoneScreen &&
@@ -1250,7 +1260,10 @@ class AirPlayClient(
             }
             accepted
         } catch (error: IOException) {
-            log("AIRPLAY: modesChanged 失败 - ${error.message}")
+            log(
+                "AIRPLAY: modesChanged 失败 - ${error.message} " +
+                    "generation=$expectedEpoch declaredResources=${PlistShape.describe(resources)}",
+            )
             false
         }
     }
@@ -3251,12 +3264,20 @@ class AirPlayClient(
                             }
                             val type = command["type"]?.toString() ?: "?"
                             if (eventCommandCounts.merge(type, 1, Int::plus) == 1) {
-                                log("EVENT: 首次收到车机命令 type=$type 形状=${PlistShape.describe(command.filterKeys { it != "type" })}")
+                                if (type == "changeModes" || type == "requestUI") {
+                                    ScreenCommandDiagnostics.record(log) {
+                                        "EVENT: 首次收到车机命令 type=$type 形状=${ScreenCommandDiagnostics.describe(command)}"
+                                    }
+                                } else {
+                                    log("EVENT: 首次收到车机命令 type=$type 形状=${PlistShape.describe(command.filterKeys { it != "type" })}")
+                                }
                             }
                             try {
                                 onCommand(command)
                             } catch (error: Exception) {
-                                log("EVENT: 命令处理异常 - ${error.message}")
+                                val detail =
+                                    if (type == "changeModes" || type == "requestUI") error.javaClass.simpleName else error.message
+                                log("EVENT: 命令处理异常 - $detail")
                             }
                         }
                     }

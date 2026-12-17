@@ -1,72 +1,54 @@
+/** 仅在用户手动选择时展示可关闭的只读免责声明，不持有接受状态或启动门禁。 */
 package com.mcarplay.app.legal
 
 import android.app.Activity
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import com.mcarplay.app.R
-import com.mcarplay.app.SessionController
 import com.mcarplay.app.i18n.AppLanguage
 import com.mcarplay.app.ui.PanelWindow
 
-/**
- * 免责声明弹窗（两种形态）：
- *
- * - **首次启动（强制）**：不可取消（返回键/外部点击都无效），「接受」需同时满足
- *   10 秒倒计时与「已滑到底」；「放弃使用」立即可点（拒绝不该被阻拦）。
- * - **菜单重看（只读）**：无倒计时、无滚动要求，一个「关闭」按钮。
- *
- * 倒计时用**绝对截止时间**（[SystemClock.elapsedRealtime]）而不是递减计数：
- * 屏幕旋转导致 Activity 重建时，把 deadline 透传回来即可继续剩余时间，
- * 不会从头再等 10 秒。
- */
+/** 菜单中的只读声明，无倒计时、滚动限制或接受按钮。 */
 object DisclaimerDialog {
-    /** 强制接受前的最短停留时间。 */
-    const val COUNTDOWN_MS = 10_000L
-
+    /** 弹窗高度占可用屏幕的比例，留出外部点击关闭区域。 */
     private const val WINDOW_HEIGHT_FRACTION = 0.78f
 
+    /** 分节标题字号，单位 sp，与原声明排版一致。 */
+    private const val TITLE_TEXT_SIZE_SP = 13.5f
+
+    /** 正文字号，单位 sp，与原声明排版一致。 */
+    private const val BODY_TEXT_SIZE_SP = 12.5f
+
+    /** 非首节标题的上方间距，单位 dp。 */
+    private const val SECTION_GAP_DP = 14
+
+    /** 标题和正文间距，单位 dp。 */
+    private const val TITLE_BOTTOM_GAP_DP = 5
+
+    /** 正文行间额外间距，单位 dp。 */
+    private const val BODY_LINE_SPACING_DP = 4
+
     /**
-     * 显示弹窗。
-     *
-     * @param requireAcceptance true=首次启动强制接受；false=菜单只读
-     * @param deadlineAt 倒计时截止的 elapsedRealtime（仅强制形态使用）
-     * @param onDecline 点「放弃使用」后的回调（仅强制形态）
-     * @param onDismiss 任何方式关闭后的回调（Activity 用来清引用）
+     * 展示当前语言的声明，允许关闭、返回键和外部点击退出。
+     * @param activity 手动打开声明的界面宿主。
+     * @param onDismiss 任意方式关闭后清理宿主引用的回调。
+     * @return 已显示的只读弹窗。
      */
     fun show(
         activity: Activity,
-        requireAcceptance: Boolean,
-        deadlineAt: Long = 0L,
-        onDecline: (() -> Unit)? = null,
         onDismiss: (() -> Unit)? = null,
     ): AlertDialog {
         val view = LayoutInflater.from(activity).inflate(R.layout.dialog_disclaimer, null)
         val subtitle = view.findViewById<TextView>(R.id.disclaimerSubtitle)
-        val scroll = view.findViewById<ScrollView>(R.id.disclaimerScroll)
         val sections = view.findViewById<LinearLayout>(R.id.disclaimerSections)
-        val blockHint = view.findViewById<TextView>(R.id.disclaimerBlockHint)
-        val btnDecline = view.findViewById<TextView>(R.id.btnDecline)
-        val btnAccept = view.findViewById<TextView>(R.id.btnAccept)
+        val closeButton = view.findViewById<TextView>(R.id.btnDisclaimerClose)
 
         renderSections(activity, sections)
 
-        if (requireAcceptance) {
-            subtitle.setText(R.string.lay_disclaimer_intro)
-        } else {
-            subtitle.text = activity.getString(R.string.disclaimer_reread, DisclaimerPrefs.CURRENT_VERSION)
-            btnDecline.visibility = View.GONE
-            btnAccept.isEnabled = true
-            btnAccept.setText(R.string.action_close)
-            blockHint.visibility = View.GONE
-        }
+        subtitle.text = activity.getString(R.string.disclaimer_reread, DisclaimerContent.CURRENT_VERSION)
 
         val dialog =
             AlertDialog
@@ -74,90 +56,10 @@ object DisclaimerDialog {
                 .setView(view)
                 .create()
 
-        // 强制形态：返回键与外部点击都不得关闭
-        dialog.setCancelable(!requireAcceptance)
-        dialog.setCanceledOnTouchOutside(!requireAcceptance)
-
-        var handler: Handler? = null
-        var ticker: Runnable? = null
-
-        if (requireAcceptance) {
-            val mainHandler = Handler(Looper.getMainLooper())
-            handler = mainHandler
-            var scrolledToBottom = false
-            SessionController.appendLog(
-                "DISCLAIMER: 弹出强制声明（倒计时 ${COUNTDOWN_MS / 1000} 秒 + 需滑到底）" +
-                    " remain=${(deadlineAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L)}ms",
-            )
-
-            fun refresh() {
-                // 布局未完成时 ScrollView 高宽都是 0，"不可滚动" 会被当成 "内容不足一屏"，
-                // 从而把 scrolledToBottom 永久置位（真机上表现为不用滚动就能接受）。
-                // 必须等布局完成后再判：height>0 才算数。
-                val layoutReady = scroll.height > 0
-                val viewport = (scroll.height - scroll.paddingTop - scroll.paddingBottom).coerceAtLeast(0)
-                val contentScrollable = layoutReady && sections.height > viewport
-                if (layoutReady && !scroll.canScrollVertically(1)) scrolledToBottom = true
-                val now = SystemClock.elapsedRealtime()
-                val remainingMs = (deadlineAt - now).coerceAtLeast(0L)
-                val remainingSeconds = ((remainingMs + 999L) / 1000L).toInt()
-                val countdownDone = remainingMs <= 0L
-                val enabled = canAcceptDisclaimer(countdownDone, contentScrollable, scrolledToBottom)
-                btnAccept.isEnabled = enabled
-                btnAccept.text =
-                    if (countdownDone) {
-                        activity.getString(
-                            R.string.disclaimer_accept,
-                        )
-                    } else {
-                        activity.getString(R.string.disclaimer_accept_countdown, remainingSeconds)
-                    }
-                val reason =
-                    disclaimerBlockReason(
-                        countdownDone = countdownDone,
-                        contentScrollable = contentScrollable,
-                        scrolledToBottom = scrolledToBottom,
-                    )
-                blockHint.text =
-                    when (reason) {
-                        DisclaimerBlock.SCROLL_AND_WAIT -> activity.getString(R.string.disclaimer_scroll_and_wait, remainingSeconds)
-                        DisclaimerBlock.WAIT -> activity.getString(R.string.disclaimer_wait, remainingSeconds)
-                        DisclaimerBlock.SCROLL -> activity.getString(R.string.disclaimer_scroll)
-                        null -> ""
-                    }
-                blockHint.visibility = if (reason == null) View.GONE else View.VISIBLE
-            }
-
-            val looping =
-                object : Runnable {
-                    override fun run() {
-                        refresh()
-                        mainHandler.postDelayed(this, 200L)
-                    }
-                }
-            ticker = looping
-            mainHandler.post(looping)
-
-            scroll.setOnScrollChangeListener { _, _, _, _, _ -> refresh() }
-            // 首帧布局完成后再判一次（此刻才知道内容是否超过一屏）
-            scroll.post { refresh() }
-
-            btnAccept.setOnClickListener {
-                if (!btnAccept.isEnabled) return@setOnClickListener
-                DisclaimerPrefs.accept(activity)
-                dialog.dismiss()
-            }
-            btnDecline.setOnClickListener {
-                dialog.dismiss()
-                onDecline?.invoke()
-            }
-        } else {
-            btnAccept.setOnClickListener { dialog.dismiss() }
-        }
-
-        // 统一收尾：停定时器 + 通知调用方清引用（此前调用方再设一次监听会覆盖这里的清理）
+        dialog.setCancelable(true)
+        dialog.setCanceledOnTouchOutside(true)
+        closeButton.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener {
-            ticker?.let { handler?.removeCallbacks(it) }
             onDismiss?.invoke()
         }
 
@@ -169,7 +71,12 @@ object DisclaimerDialog {
         return dialog
     }
 
-    /** 逐节渲染：标题加粗 + 正文，节间留白。 */
+    /**
+     * 逐节渲染当前语言的标题和正文，保持原排版与滚动阅读。
+     * @param activity 提供语言、颜色和屏幕密度的宿主。
+     * @param container 用于依次添加分节视图的容器。
+     * @return 无；只更新给定容器。
+     */
     private fun renderSections(
         activity: Activity,
         container: LinearLayout,
@@ -179,16 +86,16 @@ object DisclaimerDialog {
             val title = TextView(activity)
             title.text = section.title
             title.setTextColor(activity.getColor(R.color.m3_primary))
-            title.textSize = 13.5f
+            title.textSize = TITLE_TEXT_SIZE_SP
             title.setTypeface(title.typeface, android.graphics.Typeface.BOLD)
-            title.setPadding(0, (if (index == 0) 0 else 14 * density).toInt(), 0, (5 * density).toInt())
+            title.setPadding(0, (if (index == 0) 0 else SECTION_GAP_DP * density).toInt(), 0, (TITLE_BOTTOM_GAP_DP * density).toInt())
             container.addView(title)
 
             val body = TextView(activity)
             body.text = section.body
             body.setTextColor(activity.getColor(R.color.m3_on_var))
-            body.textSize = 12.5f
-            body.setLineSpacing(4 * density, 1f)
+            body.textSize = BODY_TEXT_SIZE_SP
+            body.setLineSpacing(BODY_LINE_SPACING_DP * density, 1f)
             body.setPadding(0, 0, 0, 0)
             container.addView(
                 body,

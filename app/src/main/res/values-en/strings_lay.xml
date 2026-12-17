@@ -2,8 +2,6 @@
 <!-- English text for settings panels and other layouts. -->
 <resources>
     <string name="lay_display">Display</string>
-    <string name="lay_disclaimer_intro">Please read this in full before first use. After accepting, you can reread it at the bottom of the main screen.</string>
-    <string name="lay_decline">Don\'t use</string>
     <string name="cd_back">Back</string>
     <string name="cd_bt_device">Bluetooth device</string>
     <string name="lay_display_desc">The video stream encodes the picture at a percentage of the head-unit resolution. Resolution changes apply on the next connection; frame rate is the streaming refresh rate and applies immediately.</string>

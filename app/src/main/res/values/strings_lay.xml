@@ -2,8 +2,6 @@
 <!-- 设置面板等布局使用的简体中文文案。 -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="zh-rCN">
     <string name="lay_display">显示</string>
-    <string name="lay_disclaimer_intro">首次使用前请完整阅读。接受后可在主界面底部随时重看。</string>
-    <string name="lay_decline">放弃使用</string>
     <string name="cd_back">返回</string>
     <string name="cd_bt_device">蓝牙设备</string>
     <string name="lay_display_desc">视频流按车机分辨率的百分比编码画面。分辨率改动下次连接起效；帧率为推流刷新频率，切换实时生效。</string>

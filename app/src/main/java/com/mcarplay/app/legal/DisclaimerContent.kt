@@ -1,10 +1,11 @@
+/** 集中维护手动查看的中英文免责声明正文及文案版本，不记录用户接受状态。 */
 package com.mcarplay.app.legal
 
 import com.mcarplay.app.i18n.AppLanguage
 
 /**
  * 免责声明正文（中英两版字面量集中在代码里，便于与版本号一起审阅改动；
- * 改任一版都要同步另一版并把 [DisclaimerPrefs.CURRENT_VERSION] +1）。
+ * 改任一版都要同步另一版并把 [CURRENT_VERSION] +1；版本只供展示，不触发启动弹窗）。
  *
  * 写作要点：
  * - **先讲范围与风险，再讲法律条款**——用户最需要知道的是「这东西测过什么、
@@ -19,14 +20,30 @@ import com.mcarplay.app.i18n.AppLanguage
  * 那些符号会原样显示。分节标题由 UI 单独加粗。
  */
 internal object DisclaimerContent {
+    /** 只读文案版本；v5 移除对已删除的「放弃使用」按钮的引用，不再用于启动放行。 */
+    const val CURRENT_VERSION = 5
+
+    /**
+     * 选择与应用界面语言一致的完整分节正文。
+     * @param language 当前界面语言。
+     * @return 中文或英文的声明分节列表。
+     */
     fun sectionsFor(language: AppLanguage.Language): List<Section> = if (language == AppLanguage.Language.EN) sectionsEn else sections
 
-    /** 分节：标题加粗显示，正文常规。 */
+    /**
+     * 分节：标题加粗显示，正文常规。
+     * @constructor 保存一节完整声明，不改变排版或显示状态。
+     * @param title 分节标题。
+     * @param body 分节正文。
+     */
     data class Section(
+        /** 分节标题，按当前界面语言展示。 */
         val title: String,
+        /** 分节正文，不含 Markdown 标记。 */
         val body: String,
     )
 
+    /** 中文版，保留测试边界、驾驶风险、系统权限及开源条款。 */
     val sections: List<Section> =
         listOf(
             Section(
@@ -92,7 +109,7 @@ internal object DisclaimerContent {
                         "中断、数据丢失、设备异常、车辆系统异常，以及因驾驶中操作或分心导致的" +
                         "事故与损失。\n\n" +
                         "你是否使用本应用、如何配置与操作、以及在何种场景下使用，完全由你自行" +
-                        "判断并自行承担风险。若你不同意上述任何一条，请点击「放弃使用」并卸载" +
+                        "判断并自行承担风险。若你不同意上述任何一条，请停止使用并卸载" +
                         "本应用。",
             ),
             Section(
@@ -177,7 +194,7 @@ internal object DisclaimerContent {
                         "system faults, and accidents or losses caused by operating the phone or being distracted while " +
                         "driving.\n\n" +
                         "Whether you use this app, how you configure and operate it, and in which situations, is entirely your " +
-                        "own decision and at your own risk. If you do not agree with any of the above, tap Don't use and " +
+                        "own decision and at your own risk. If you do not agree with any of the above, stop using and " +
                         "uninstall the app.",
             ),
             Section(

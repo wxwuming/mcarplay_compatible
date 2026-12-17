@@ -1,3 +1,4 @@
+/** 根据安装更新时间读取本地版本说明，独立于免责声明的手动查看入口。 */
 package com.mcarplay.app.update
 
 import android.content.Context
@@ -8,7 +9,7 @@ import com.mcarplay.app.i18n.AppLanguage
  * 「更新内容」弹窗的放行规则与数据来源。
  *
  * 每次覆盖安装（含同版本重装）后首次打开弹一次：以系统记录的 `lastUpdateTime` 为准，
- * 弹过就记下该时刻。全新安装（首次安装时刻 = 最后更新时刻）不弹，那时先看免责声明。
+ * 弹过就记下该时刻。全新安装（首次安装时刻 = 最后更新时刻）不弹。
  * 内容来自构建时打包的 CHANGELOG.md：发行构建取 [BuildConfig.RELEASE_TAG] 条目，
  * 本地构建取 `[Unreleased]`；找不到条目就不弹。
  */

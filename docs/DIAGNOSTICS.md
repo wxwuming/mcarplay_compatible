@@ -100,9 +100,12 @@ Do not drive or repeatedly select reverse to obtain logs.
   profile, return policy and eligibility (`continue`, `release`) for this connection.
   The two experiments are mutually exclusive; older reports use `COMPAT: 借屏释放实验`.
   Eligibility is not evidence of output or teardown: look for actual video-write counts or
-  `已确认借屏并释放主屏流`. `借屏持续送帧已放行` means the current, already-started sender
+  `已确认主屏让出并释放主屏流`. `借屏持续送帧已放行` means the current, already-started sender
   admitted a frame during an eligible loan, not that its write completed or the receiver hid it.
   Continuing output is not a pause and still receives blocked-write health monitoring.
+  `handoffTicket` in `EVENT: 主屏输入` state snapshots distinguishes an ordinary runtime TAKE or an eligible
+  high-constraint BORROW from the separate `borrowTicket` used only by the continue experiment. Neither ticket
+  proves that the screen stream was released; confirm the correlated `SCREEN: 已确认主屏让出并释放主屏流` log.
   Explicit return still waits for an IDR and refreshes configuration; no return is inferred.
   `EVENT: 主屏事件` numbers `changeModes` and `requestUI` together on each event
   channel and distinguishes dispatched events from stale or stopped attempts.

@@ -350,6 +350,7 @@ class DisplayPanelFragment : SettingsPanelFragment() {
     /** 在根视图 [view] 绑定互斥的暂停、持续发送及释放策略，只保存下次连接偏好，无返回值。 */
     private fun bindScreenBorrowChoice(view: View) {
         val context = requireContext()
+        val description = view.findViewById<TextView>(R.id.txtScreenBorrowModeDesc)
         val buttons =
             listOf(
                 ScreenBorrowMode.PAUSE to view.findViewById<TextView>(R.id.btnScreenBorrowPause),
@@ -365,11 +366,23 @@ class DisplayPanelFragment : SettingsPanelFragment() {
                 button.setBackgroundResource(if (selected) R.drawable.bg_segment_sel else R.drawable.bg_segment)
                 button.setTextColor(context.getColor(if (selected) R.color.ui_on_accent else R.color.ui_text_secondary))
             }
+            val needsCarWithConfirmation =
+                current == ScreenBorrowMode.RELEASE && !CompatibilityPrefs.screenBorrowReleaseCarWithEnabled(context)
+            description.setText(
+                if (needsCarWithConfirmation) R.string.lay_screen_borrow_legacy_confirm else R.string.lay_screen_borrow_mode_desc,
+            )
         }
         refresh()
         buttons.forEach { (mode, button) ->
             button.setOnClickListener {
-                if (current == mode) return@setOnClickListener
+                if (current == mode) {
+                    if (mode == ScreenBorrowMode.RELEASE && !CompatibilityPrefs.screenBorrowReleaseCarWithEnabled(context)) {
+                        CompatibilityPrefs.confirmScreenBorrowReleaseCarWith(context)
+                        hostToast(getString(R.string.lay_screen_borrow_carwith_enabled))
+                        refresh()
+                    }
+                    return@setOnClickListener
+                }
                 current = mode
                 CompatibilityPrefs.setScreenBorrowMode(context, mode)
                 refresh()

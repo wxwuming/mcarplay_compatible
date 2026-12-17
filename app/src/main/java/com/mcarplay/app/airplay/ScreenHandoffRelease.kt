@@ -43,10 +43,23 @@ internal class ScreenHandoffRelease(
     /** 最近已尝试释放的让屏身份，避免重复声明时循环拆流。 */
     private var attempted: Ticket? = null
 
+    /** 同步拆流完成与源结束竞态的状态监视器；网络释放回调在锁外执行。 */
+    private val stateLock = Any()
+
+    /** 表示网络拆流回调仍在执行，会话保护在回调结束前保持有效。 */
+    @Volatile
+    private var releaseInProgress = false
+
+    /** 源结束发生在拆流回调期间时，阻止回调返回后重新进入等待。 */
+    private var cancelPendingRelease = false
+
     /** 已开始拆流；显式归还且新发送端发布成功前保持会话等待状态。 */
     @Volatile
     var awaitingRebuild = false
         private set
+
+    /** 已释放或正在释放主屏流的连接状态，供连接保护覆盖网络拆流窗口。 */
+    val pending: Boolean get() = awaitingRebuild || releaseInProgress
 
     /**
      * 在资源声明应答后复核让屏身份，避免迟到应答拆掉已归还或重新让出的屏幕。
@@ -58,24 +71,43 @@ internal class ScreenHandoffRelease(
         snapshot: Ticket?,
         epoch: Long,
     ): Outcome {
-        if (epoch != generation ||
-            snapshot == null ||
-            snapshot !== ticket ||
-            attempted === snapshot ||
-            awaitingRebuild ||
-            modes.phoneOwnsScreen
-        ) {
-            return Outcome.Skipped
+        synchronized(stateLock) {
+            if (epoch != generation ||
+                snapshot == null ||
+                snapshot !== ticket ||
+                attempted === snapshot ||
+                awaitingRebuild ||
+                releaseInProgress ||
+                modes.phoneOwnsScreen
+            ) {
+                return Outcome.Skipped
+            }
+            attempted = snapshot
+            releaseInProgress = true
+            cancelPendingRelease = false
         }
-        attempted = snapshot
-        awaitingRebuild = true
-        val result = release(snapshot, generation)
-        awaitingRebuild = result == Outcome.Released
-        return result
+        var result: Outcome = Outcome.Skipped
+        var completed = false
+        var cancelled = false
+        try {
+            result = release(checkNotNull(snapshot), generation)
+            completed = true
+        } finally {
+            synchronized(stateLock) {
+                cancelled = cancelPendingRelease
+                awaitingRebuild = completed && result == Outcome.Released && !cancelled
+                releaseInProgress = false
+                cancelPendingRelease = false
+            }
+        }
+        return if (cancelled && result == Outcome.Released) Outcome.Skipped else result
     }
 
     /** 交接成功或本轮失败后解除等待，不改变资源仲裁归属，无返回值。 */
     fun endWait() {
-        awaitingRebuild = false
+        synchronized(stateLock) {
+            awaitingRebuild = false
+            if (releaseInProgress) cancelPendingRelease = true
+        }
     }
 }

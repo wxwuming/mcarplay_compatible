@@ -21,6 +21,9 @@ object CompatibilityPrefs {
 
     /** 互斥借屏视频策略的持久化键，优先于旧布尔设置。 */
     private const val KEY_SCREEN_BORROW_MODE = "compat_screen_borrow_mode"
+
+    /** 单独确认在 CarWith 原生源上使用交接释放实验的新设置键。 */
+    private const val KEY_SCREEN_BORROW_RELEASE_CARWITH = "compat_screen_borrow_release_carwith"
     private const val KEY_KNOWN_ORA03 = "compat_known_ora03_"
     private const val KEY_CHERY_DISABLE_BLUETOOTH = "compat_chery_disable_bluetooth"
     private const val KEY_TRANSCODE_ON_GEOMETRY_MISMATCH = "compat_transcode_geometry_mismatch"
@@ -122,7 +125,7 @@ object CompatibilityPrefs {
             .apply()
     }
 
-    /** 从 [context] 读取互斥主屏让出策略；未选择时返回暂停，旧开关为真时只保留释放策略。 */
+    /** 从 [context] 读取互斥主屏让出策略；未选择时返回暂停，旧开关为真时只保留原释放范围。 */
     fun screenBorrowMode(context: Context): ScreenBorrowMode {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return if (prefs.contains(KEY_SCREEN_BORROW_MODE)) {
@@ -144,6 +147,20 @@ object CompatibilityPrefs {
             .edit()
             .putString(KEY_SCREEN_BORROW_MODE, mode.key)
             .putBoolean(KEY_SCREEN_BORROW_RELEASE, mode == ScreenBorrowMode.RELEASE)
+            .putBoolean(KEY_SCREEN_BORROW_RELEASE_CARWITH, mode == ScreenBorrowMode.RELEASE)
+            .apply()
+    }
+
+    /** 读取是否在 [context] 显式确认把交接释放实验扩展到 CarWith 原生视频源。 */
+    fun screenBorrowReleaseCarWithEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SCREEN_BORROW_RELEASE_CARWITH, false)
+
+    /** 为 [context] 已选择的交接释放策略确认 CarWith 原生视频源范围，下次连接生效。 */
+    fun confirmScreenBorrowReleaseCarWith(context: Context) {
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SCREEN_BORROW_RELEASE_CARWITH, true)
             .apply()
     }
 

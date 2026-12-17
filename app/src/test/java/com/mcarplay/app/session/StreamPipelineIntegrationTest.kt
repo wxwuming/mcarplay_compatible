@@ -5,11 +5,14 @@ import android.app.Application
 import com.mcarplay.app.airplay.ModeArbiter
 import com.mcarplay.app.airplay.ScreenBorrowReplay
 import com.mcarplay.app.airplay.ScreenHandoffRelease
+import com.mcarplay.app.carlife.CarLifeAudioEvent
+import com.mcarplay.app.carlife.CarLifeChannel
 import com.mcarplay.app.carlife.CarLifeSessionRegistry
 import com.mcarplay.app.session.StreamPipelineTestSupport.client
 import com.mcarplay.app.session.StreamPipelineTestSupport.plan
 import com.mcarplay.app.session.StreamPipelineTestSupport.readyPort
 import com.mcarplay.app.session.StreamPipelineTestSupport.sender
+import com.mcarplay.app.session.StreamPipelineTestSupport.setFramesSent
 import com.mcarplay.app.session.StreamPipelineTestSupport.setSenderRunning
 import com.mcarplay.app.session.StreamPipelineTestSupport.withDataServer
 import com.mcarplay.app.video.VideoSender
@@ -21,6 +24,8 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Phase 2g-2 I 层：用真实 `VideoSender` + 本机回环数据端口串起「恢复重建 → 重新发布输出」，
@@ -177,15 +182,302 @@ class StreamPipelineIntegrationTest {
         }
     }
 
-    /** 验证开关不改变 CarWith 输出与正常退役，无返回值。 */
+    /** 验证 CarWith 借屏只暂停下游屏幕输出，显式归还后重新接入仍运行的 CarLife 源。 */
     @Test
-    fun carLifeSourceKeepsItsSenderWhenExperimentIsEnabled() {
-        val original = install(FakeRecoveryPort(), running = true, releaseOnHandoff = true)
+    fun carLifeBorrowReleasesOnlyScreenOutputAndRestoresTheLiveSource() {
+        assertCarLifeHandoffRoundTrip(
+            handoff = ScreenBorrowReplay.request(),
+            release = ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW),
+        )
+    }
+
+    /** 验证 CarWith 普通主屏 TAKE 也等待明确 UNTAKE，不停止 CarLife 音频与源会话。 */
+    @Test
+    fun carLifeTakeReleasesOnlyScreenOutputAndRestoresTheLiveSource() {
+        assertCarLifeHandoffRoundTrip(
+            handoff = ScreenBorrowReplay.request(ModeArbiter.TRANSFER_TAKE),
+            release = ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNTAKE),
+        )
+    }
+
+    /** 验证 CarLife 在借屏等待期间结束时清除挂起输出并结束源会话。 */
+    @Test
+    fun carLifeEndDuringHandoffClearsTheSuspendedOutput() {
+        val port = FakeRecoveryPort().apply { phoneOwns = false }
+        val original = install(port, running = true, releaseOnHandoff = true)
+        val handoff = checkNotNull(pipeline.screenHandoff)
         client.modes.onChangeModes(ScreenBorrowReplay.request())
-        assertNull(pipeline.screenHandoff)
-        assertSame(original, pipeline.outputSender())
-        pipeline.handleEnded(session, "CarWith 退出")
+
+        assertEquals(ScreenHandoffRelease.Outcome.Released, handoff.releaseAfterAck(handoff.ticket, client.connectionGeneration))
+        pipeline.handleEnded(session, "CarWith 通道断开")
+
         assertFalse(original.isRunning)
+        assertNull(pipeline.currentOutput())
+        assertNull(pipeline.currentFormalSession())
+        assertFalse(handoff.awaitingRebuild)
+        assertEquals(listOf("a"), ports.suspendedCarLifeEnds)
+    }
+
+    /** 验证 CarLife 先结束并摘除输出时，等待控制器锁的迟到释放不会重建借屏等待状态。 */
+    @Test
+    fun carLifeEndBeforeReleaseLockSkipsTheHandoff() {
+        val port = FakeRecoveryPort().apply { phoneOwns = false }
+        val original = install(port, running = true, releaseOnHandoff = true)
+        val handoff = checkNotNull(pipeline.screenHandoff)
+        client.modes.onChangeModes(ScreenBorrowReplay.request())
+        val releaseRequestedLock = CountDownLatch(1)
+        ports.onControllerLockRequest = { releaseRequestedLock.countDown() }
+        var result: ScreenHandoffRelease.Outcome? = null
+        lateinit var releaseThread: Thread
+
+        try {
+            synchronized(ports.controllerLock) {
+                releaseThread =
+                    Thread {
+                        result = handoff.releaseAfterAck(handoff.ticket, client.connectionGeneration)
+                    }
+                releaseThread.start()
+                assertTrue(releaseRequestedLock.await(5, TimeUnit.SECONDS))
+                pipeline.handleEnded(session, "CarWith 先于屏幕释放结束")
+            }
+            releaseThread.join(5_000)
+
+            assertFalse(releaseThread.isAlive)
+            assertEquals(ScreenHandoffRelease.Outcome.Skipped, result)
+            assertFalse(handoff.awaitingRebuild)
+            assertFalse(original.isRunning)
+            assertSame(original, pipeline.currentOutput()?.sender)
+            assertTrue(pipeline.currentOutput()?.sourceEnded == true)
+            assertTrue(ports.suspendedCarLifeEnds.isEmpty())
+        } finally {
+            ports.onControllerLockRequest = null
+            original.stop()
+        }
+    }
+
+    /** 验证源在屏幕拆流期间结束会撤销待提交票据，不能留下无源的归还等待。 */
+    @Test
+    fun carLifeEndDuringTeardownCancelsThePendingHandoff() {
+        val teardownEntered = CountDownLatch(1)
+        val allowTeardownToFinish = CountDownLatch(1)
+        val port =
+            FakeRecoveryPort().apply {
+                phoneOwns = false
+                onTeardown = {
+                    teardownEntered.countDown()
+                    assertTrue(allowTeardownToFinish.await(5, TimeUnit.SECONDS))
+                }
+            }
+        val original = install(port, running = true, releaseOnHandoff = true)
+        val handoff = checkNotNull(pipeline.screenHandoff)
+        client.modes.onChangeModes(ScreenBorrowReplay.request())
+        var result: ScreenHandoffRelease.Outcome? = null
+        val releaseThread =
+            Thread {
+                result = handoff.releaseAfterAck(handoff.ticket, client.connectionGeneration)
+            }
+        releaseThread.start()
+
+        try {
+            assertTrue(teardownEntered.await(5, TimeUnit.SECONDS))
+            pipeline.handleEnded(session, "CarWith 在屏幕拆流期间结束")
+        } finally {
+            allowTeardownToFinish.countDown()
+            releaseThread.join(5_000)
+        }
+
+        assertFalse(releaseThread.isAlive)
+        assertEquals(ScreenHandoffRelease.Outcome.Skipped, result)
+        assertFalse(handoff.awaitingRebuild)
+        assertFalse(handoff.pending)
+        assertFalse(original.isRunning)
+        assertNull(pipeline.currentOutput())
+        assertNull(pipeline.currentFormalSession())
+        assertEquals(listOf("a"), ports.suspendedCarLifeEnds)
+    }
+
+    /** 验证 UNTAKE 在网络拆流期间归还主屏后仍可完成恢复，无返回值。 */
+    @Test
+    fun untakeDuringTeardownKeepsRecoveryPending() {
+        assertReturnDuringTeardown(ModeArbiter.TRANSFER_BORROW) { port ->
+            client.modes.onChangeModes(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNTAKE))
+            port.phoneOwns = true
+        }
+    }
+
+    /** 验证 UNBORROW 在网络拆流期间归还主屏后仍可完成恢复，无返回值。 */
+    @Test
+    fun unborrowDuringTeardownKeepsRecoveryPending() {
+        assertReturnDuringTeardown(ModeArbiter.TRANSFER_BORROW) { port ->
+            client.modes.onChangeModes(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
+            port.phoneOwns = true
+        }
+    }
+
+    /** 验证约束允许的 requestUI 在网络拆流期间归还主屏后仍可完成恢复，无返回值。 */
+    @Test
+    fun allowedRequestUiDuringTeardownKeepsRecoveryPending() {
+        assertReturnDuringTeardown(ModeArbiter.TRANSFER_TAKE) { port ->
+            val request = client.modes.onUserRequestedUi(takeAudio = false)
+            assertTrue(request.allowed)
+            assertTrue(request.rebuildStream)
+            port.phoneOwns = true
+        }
+    }
+
+    /** 验证旧 CarLife 源结束回调不能清除新连接安装的交接对象或停止新发送端。 */
+    @Test
+    fun staleCarLifeEndCannotClearTheNewHandoff() {
+        val port = FakeRecoveryPort().apply { phoneOwns = false }
+        val original = install(port, running = true, releaseOnHandoff = true)
+        val oldHandoff = checkNotNull(pipeline.screenHandoff)
+        pipeline.stopFormal()
+        original.stop()
+        pipeline.clearRecovery()
+
+        val nextSession = pipeline.newFormalSession(Application())
+        assertTrue(pipeline.claim(CarLifeSessionRegistry.Owner.FORMAL, nextSession))
+        val nextSender = sender(running = true)
+        setFramesSent(nextSender, 1L)
+        pipeline.sender = nextSender
+        pipeline.publishOutput("next", nextSender)
+        pipeline.installRecovery(plan(hooks), client, { nextSession }, null, "display", "next", port, releaseOnHandoff = true)
+        val nextHandoff = checkNotNull(pipeline.screenHandoff)
+        client.modes.onChangeModes(ScreenBorrowReplay.request())
+
+        pipeline.handleEnded(session, "旧 CarWith 源迟到结束")
+
+        assertNotSame(oldHandoff, nextHandoff)
+        assertSame(nextHandoff, pipeline.screenHandoff)
+        assertSame(nextSession, pipeline.currentFormalSession())
+        assertSame(nextSender, pipeline.outputSender())
+        assertTrue(nextSender.isRunning)
+        assertTrue(ports.suspendedCarLifeEnds.isEmpty())
+        nextSender.stop()
+        pipeline.clearRecovery()
+    }
+
+    /**
+     * 回放 CarWith 源在借屏期间保持音频事件，在显式归还后仅向新发送端恢复视频。
+     * @param handoff CarWith 请求接管或临时借用主屏的资源事件。
+     * @param release CarWith 明确归还主屏的资源事件。
+     */
+    private fun assertCarLifeHandoffRoundTrip(
+        handoff: Map<String, List<Map<String, Any>>>,
+        release: Map<String, List<Map<String, Any>>>,
+    ) {
+        withDataServer { server ->
+            val port = readyPort(server)
+            val original = install(port, running = true, releaseOnHandoff = true)
+            StreamPipelineTestSupport.setSessionRunning(session, true)
+            val handoffController = checkNotNull(pipeline.screenHandoff)
+            pipeline.handleAccessUnit(session, StreamPipelineTestSupport.idrUnit())
+            assertEquals(1, ports.sourceFrames)
+            client.modes.onChangeModes(handoff)
+            port.phoneOwns = false
+
+            assertEquals(
+                ScreenHandoffRelease.Outcome.Released,
+                handoffController.releaseAfterAck(handoffController.ticket, client.connectionGeneration),
+            )
+            assertFalse(original.isRunning)
+            assertSame(session, pipeline.currentFormalSession())
+            assertSame(original, pipeline.outputSender())
+            assertTrue(pipeline.currentOutput()!!.screenSuspended)
+            pipeline.handleAccessUnit(session, StreamPipelineTestSupport.idrUnit())
+            pipeline.handleAudioEvent(session, CarLifeChannel.MEDIA, CarLifeAudioEvent.Pcm(byteArrayOf(1, 2), 48_000, 2))
+            assertEquals(1, ports.sourceFrames)
+            assertEquals(1, ports.media.size)
+
+            client.modes.onChangeModes(release)
+            port.phoneOwns = true
+            assertEquals(ScreenRecoveryResult.RESTORED, recover())
+            handoffController.endWait()
+            val replacement = checkNotNull(pipeline.sender)
+            try {
+                assertTrue(replacement.isRunning)
+                assertSame(session, pipeline.currentFormalSession())
+                assertSame(replacement, pipeline.outputSender())
+                assertFalse(pipeline.currentOutput()!!.screenSuspended)
+                pipeline.handleAccessUnit(
+                    session,
+                    StreamPipelineTestSupport.accessUnit(
+                        StreamPipelineTestSupport.annexB(StreamPipelineTestSupport.slice),
+                        keyFrame = false,
+                        sps = null,
+                        ppsBytes = null,
+                    ),
+                )
+                assertEquals(1, ports.sourceFrames)
+                pipeline.handleAccessUnit(session, StreamPipelineTestSupport.idrUnit())
+                assertEquals(2, ports.sourceFrames)
+                assertEquals(1, ports.media.size)
+            } finally {
+                replacement.stop()
+                pipeline.clearRecovery()
+            }
+        }
+    }
+
+    /**
+     * 在模拟 RTSP 拆流暂停期间应用 [returnScreen]，验证成功拆流仍登记等待并可重建。
+     * @param initialTransfer 用于建立可释放屏幕交接的 TAKE 或 BORROW 操作。
+     * @param returnScreen 在屏幕拆流尚未返回时模拟车机归还屏幕的操作。
+     * @return 无；断言拆流、交接等待和新发送端恢复顺序。
+     */
+    private fun assertReturnDuringTeardown(
+        initialTransfer: Int,
+        returnScreen: (FakeRecoveryPort) -> Unit,
+    ) {
+        withDataServer { dataServer ->
+            val teardownEntered = CountDownLatch(1)
+            val allowTeardownToFinish = CountDownLatch(1)
+            val port =
+                readyPort(dataServer).apply {
+                    phoneOwns = false
+                    onTeardown = {
+                        teardownEntered.countDown()
+                        assertTrue(allowTeardownToFinish.await(5, TimeUnit.SECONDS))
+                    }
+                }
+            val original = install(port, running = true, releaseOnHandoff = true)
+            client.modes.onChangeModes(ScreenBorrowReplay.request(initialTransfer))
+            val handoff = checkNotNull(pipeline.screenHandoff)
+            var result: ScreenHandoffRelease.Outcome? = null
+            val releaseThread =
+                Thread {
+                    result = handoff.releaseAfterAck(handoff.ticket, client.connectionGeneration)
+                }
+            releaseThread.start()
+
+            try {
+                assertTrue(teardownEntered.await(5, TimeUnit.SECONDS))
+                assertTrue(handoff.pending)
+                assertFalse(handoff.awaitingRebuild)
+                returnScreen(port)
+            } finally {
+                allowTeardownToFinish.countDown()
+                releaseThread.join(5_000)
+            }
+
+            assertFalse(releaseThread.isAlive)
+            assertEquals(ScreenHandoffRelease.Outcome.Released, result)
+            assertTrue(handoff.pending)
+            assertTrue(handoff.awaitingRebuild)
+            assertFalse(original.isRunning)
+            assertNull(pipeline.sender)
+            assertEquals(ScreenRecoveryResult.RESTORED, recover())
+            handoff.endWait()
+            val replacement = checkNotNull(pipeline.sender)
+            try {
+                assertTrue(replacement.isRunning)
+                assertFalse(handoff.pending)
+                assertSame(replacement, pipeline.currentOutput()?.sender)
+            } finally {
+                replacement.stop()
+                pipeline.clearRecovery()
+            }
+        }
     }
 
     /** 验证 TEARDOWN 拒绝和超时都会显式报告失败并停止旧发送端，无返回值。 */
@@ -285,12 +577,7 @@ class StreamPipelineIntegrationTest {
         firstFrame: Boolean = true,
     ): VideoSender {
         val original = sender(running = true)
-        if (firstFrame) {
-            VideoSender::class.java
-                .getDeclaredField("framesSent")
-                .apply { isAccessible = true }
-                .setLong(original, 1L)
-        }
+        if (firstFrame) setFramesSent(original, 1L)
         pipeline.sender = original
         pipeline.installRecovery(plan(hooks), client, { null }, null, "display", "a", port, dashboard = dashboard, releaseOnHandoff = true)
         return original
@@ -303,7 +590,10 @@ class StreamPipelineIntegrationTest {
         releaseOnHandoff: Boolean = false,
     ): VideoSender {
         val original = sender()
-        if (running) setSenderRunning(original, true)
+        if (running) {
+            setSenderRunning(original, true)
+            if (releaseOnHandoff) setFramesSent(original, 1L)
+        }
         pipeline.claim(CarLifeSessionRegistry.Owner.FORMAL, session)
         pipeline.sender = original
         pipeline.publishOutput("a", original)

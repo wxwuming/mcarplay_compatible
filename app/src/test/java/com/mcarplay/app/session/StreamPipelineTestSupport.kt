@@ -24,6 +24,9 @@ internal class FakeStreamPorts : CarLifeStreamPorts {
     var client: AirPlayClient? = null
     var bridge: CarLifeAudioBridge? = null
 
+    /** 交接等待期间结束的 CarLife 输出对应的诊断轮次。 */
+    val suspendedCarLifeEnds = mutableListOf<String>()
+
     data class Finish(
         val attempt: String,
         val code: DiagnosticCode,
@@ -75,15 +78,31 @@ internal class FakeStreamPorts : CarLifeStreamPorts {
 
     override fun nativeBridge(): CarLifeAudioBridge? = bridge
 
+    /**
+     * 记录交接等待中已结束的 CarLife 源轮次。
+     * @param attempt 结束源对应的诊断轮次。
+     * @return 无；将轮次追加到测试记录中。
+     */
+    override fun onSuspendedCarLifeEnded(attempt: String) {
+        suspendedCarLifeEnds += attempt
+    }
+
     /** 测试里复用同一把监视器，验证恢复闭包确实经端口加锁而不是裸 synchronized(this)。 */
     val controllerLock = Any()
+
+    /** 在线程进入控制器锁之前通知并发回归测试。 */
+    @Volatile
+    var onControllerLockRequest: (() -> Unit)? = null
+
     var lockCalls = 0
 
-    override fun <T> withControllerLock(block: () -> T): T =
-        synchronized(controllerLock) {
+    override fun <T> withControllerLock(block: () -> T): T {
+        onControllerLockRequest?.invoke()
+        return synchronized(controllerLock) {
             lockCalls++
             block()
         }
+    }
 }
 
 /** 2g-1 单测共用的 H.264 样本与 sender/session 构造。 */
@@ -165,6 +184,22 @@ internal object StreamPipelineTestSupport {
     ) {
         val field = VideoSender::class.java.getDeclaredField("running").apply { isAccessible = true }
         (field.get(sender) as AtomicBoolean).set(value)
+    }
+
+    /**
+     * 为屏幕交接测试设置模拟发送端已成功写出的帧数。
+     * @param sender 被修改发送计数的测试发送端。
+     * @param value 用于满足交接准入条件的已发送帧数。
+     * @return 无；仅修改测试发送端的私有帧计数。
+     */
+    fun setFramesSent(
+        sender: VideoSender,
+        value: Long,
+    ) {
+        VideoSender::class.java
+            .getDeclaredField("framesSent")
+            .apply { isAccessible = true }
+            .setLong(sender, value)
     }
 
     fun setSessionRunning(

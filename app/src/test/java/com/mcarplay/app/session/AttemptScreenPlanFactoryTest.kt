@@ -70,7 +70,7 @@ class AttemptScreenPlanFactoryTest {
                         assertFalse(built.plan.continueScreenBorrow())
                         client.modes.onChangeModes(ScreenBorrowReplay.request())
                         assertEquals(mode == ScreenBorrowMode.CONTINUE, built.plan.continueScreenBorrow())
-                        assertEquals(dashboard && mode == ScreenBorrowMode.RELEASE, built.plan.releaseOnHandoff)
+                        assertEquals(mode == ScreenBorrowMode.RELEASE && dashboard, built.plan.releaseOnHandoff)
                         assertFalse(client.modes.onUserRequestedUi().allowed)
                         assertFalse(client.modes.phoneOwnsScreen)
                         port.currentClient = false
@@ -83,6 +83,23 @@ class AttemptScreenPlanFactoryTest {
                 }
                 client.modes.onChangeModes(ScreenBorrowReplay.request())
                 assertTrue(continuingPlans.all { it.continueScreenBorrow() })
+
+                val nativeReleasePlan =
+                    factory.build(
+                        attempt = Attempt(input("127.0.0.1"), RealAttemptScope("native-release-opt-in", observation)),
+                        client = client,
+                        setup = setup(1280, 720),
+                        host = "127.0.0.1",
+                        screenPolicy = ReceiverCompatibility.resolve(ReceiverProfile.Signals()),
+                        useDashboard = false,
+                        scalePercent = 100,
+                        targetFps = 30,
+                        port = FakePort(currentClient = true),
+                        borrowMode = ScreenBorrowMode.RELEASE,
+                        releaseCarWithEnabled = true,
+                    )
+                assertTrue(nativeReleasePlan.plan.releaseOnHandoff)
+
                 client.cancelled = true
                 assertTrue(continuingPlans.none { it.continueScreenBorrow() })
                 client.cancelled = false

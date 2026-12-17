@@ -40,6 +40,7 @@ class CompatibilityPrefsScreenReturnTest {
             CompatibilityPrefs.setScreenBorrowMode(context, mode)
             assertEquals(mode, CompatibilityPrefs.screenBorrowMode(context))
             assertEquals(mode == ScreenBorrowMode.RELEASE, settings().getBoolean(BORROW_LEGACY_KEY, false))
+            assertEquals(mode == ScreenBorrowMode.RELEASE, CompatibilityPrefs.screenBorrowReleaseCarWithEnabled(context))
         }
         assertEquals(ScreenReturnStrategy.OFF, CompatibilityPrefs.screenReturnStrategy(context))
         CompatibilityPrefs.setScreenBorrowMode(context, ScreenBorrowMode.PAUSE)
@@ -51,12 +52,24 @@ class CompatibilityPrefsScreenReturnTest {
     fun legacyReleaseAndConflictingSettingsNeverEnableBothExperiments() {
         settings().edit().putBoolean(BORROW_LEGACY_KEY, true).commit()
         assertEquals(ScreenBorrowMode.RELEASE, CompatibilityPrefs.screenBorrowMode(context))
+        assertFalse(CompatibilityPrefs.screenBorrowReleaseCarWithEnabled(context))
+        CompatibilityPrefs.confirmScreenBorrowReleaseCarWith(context)
+        assertTrue(CompatibilityPrefs.screenBorrowReleaseCarWithEnabled(context))
         settings().edit().putString(BORROW_KEY, ScreenBorrowMode.CONTINUE.key).commit()
         assertEquals(ScreenBorrowMode.CONTINUE, CompatibilityPrefs.screenBorrowMode(context))
         for (unknown in listOf("", "CONTINUE", "invalid")) {
             settings().edit().putString(BORROW_KEY, unknown).commit()
             assertEquals(ScreenBorrowMode.PAUSE, CompatibilityPrefs.screenBorrowMode(context))
         }
+    }
+
+    /** 旧版仅保存释放模式时，升级后不会自动扩展到 CarWith 原生源，无返回值。 */
+    @Test
+    fun legacyReleaseWithoutNewCarWithOptInRemainsDisabledForNativeSource() {
+        settings().edit().putBoolean(BORROW_LEGACY_KEY, true).commit()
+
+        assertEquals(ScreenBorrowMode.RELEASE, CompatibilityPrefs.screenBorrowMode(context))
+        assertFalse(CompatibilityPrefs.screenBorrowReleaseCarWithEnabled(context))
     }
 
     @Test
@@ -111,6 +124,7 @@ class CompatibilityPrefsScreenReturnTest {
 
         /** 新版本互斥借屏策略键。 */
         const val BORROW_KEY = "compat_screen_borrow_mode"
+        const val BORROW_CARWITH_OPT_IN_KEY = "compat_screen_borrow_release_carwith"
         const val UNRELATED_KEY = "unrelated_key"
         const val UNRELATED_VALUE = "kept"
     }

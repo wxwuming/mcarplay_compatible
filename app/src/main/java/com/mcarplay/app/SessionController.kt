@@ -602,12 +602,12 @@ object SessionController {
             streamPipeline.sender = value
         }
 
-    /** 已按主屏让出请求释放视频口但仍保有控制连接的会话，不能被普通蓝牙重连覆盖。 */
+    /** 正在释放或已释放主屏流但仍保有控制连接的会话，不能被普通蓝牙重连覆盖。 */
     internal val awaitingScreenReturn: Boolean
         get() {
             val handoff = streamPipeline.screenHandoff ?: return false
             val client = currentClient ?: return false
-            return handoff.awaitingRebuild &&
+            return handoff.pending &&
                 handoff.belongsTo(client.modes, client.connectionGeneration) &&
                 client.sessionActive &&
                 !client.controlChannelClosed &&
@@ -777,6 +777,20 @@ object SessionController {
                 ) = this@SessionController.enqueueModesAssert(client, reason, requestKeyFrame)
 
                 override fun nativeBridge(): CarLifeAudioBridge? = nativeAudioBridge
+
+                /**
+                 * 将交接等待中已结束的 CarWith 源收尾到同一诊断轮次，避免留住空白 CarPlay 会话。
+                 * @param attempt 发生 CarLife 结束事件的诊断轮次。
+                 * @return 无；仅当该轮次仍为当前轮次时异步断开连接。
+                 */
+                override fun onSuspendedCarLifeEnded(attempt: String) {
+                    val context = appContext ?: return
+                    Bg.run("screen-handoff-carlife-ended") {
+                        if (ConnectionDiagnostics.timeline.snapshot()?.id != attempt || isDisconnecting()) return@run
+                        appendLog("SCREEN: CarWith 源在主屏交接等待期间结束，停止本轮连接")
+                        disconnect(context, DiagnosticCode.VIDEO_CLOSED)
+                    }
+                }
 
                 override fun <T> withControllerLock(block: () -> T): T = synchronized(this@SessionController) { block() }
             },
@@ -4889,6 +4903,8 @@ object SessionController {
                                             targetFps = fps,
                                             borrowMode =
                                                 if (usb == null) CompatibilityPrefs.screenBorrowMode(context) else ScreenBorrowMode.PAUSE,
+                                            releaseCarWithEnabled =
+                                                usb == null && CompatibilityPrefs.screenBorrowReleaseCarWithEnabled(context),
                                             preset = preset,
                                             port =
                                                 object : AttemptScreenPlanPort {

@@ -87,6 +87,7 @@ internal class AttemptScreenPlanFactory(
      * @param targetFps 目标视频帧率。
      * @param port 本轮身份、资源与诊断操作。
      * @param borrowMode 连接建立时读取的互斥借屏视频偏好。
+     * @param releaseCarWithEnabled 是否在 CarWith 原生源上另外确认启用交接释放。
      * @param preset 与策略共用快照的手动车型选项。
      * @return 本轮发送计划与实际画布参数。
      */
@@ -101,16 +102,19 @@ internal class AttemptScreenPlanFactory(
         targetFps: Int,
         port: AttemptScreenPlanPort,
         borrowMode: ScreenBorrowMode = ScreenBorrowMode.PAUSE,
+        releaseCarWithEnabled: Boolean = false,
         preset: VehiclePreset = VehiclePreset.AUTO,
     ): BuiltScreenPlan {
         val scope = attempt.scope
         val generation = client.connectionGeneration
         val continueBorrow = ReceiverCompatibility.allowScreenBorrowContinue(screenPolicy, preset, borrowMode == ScreenBorrowMode.CONTINUE)
         val releaseHandoff =
-            useDashboard && ReceiverCompatibility.allowScreenHandoffRelease(screenPolicy, preset, borrowMode == ScreenBorrowMode.RELEASE)
+            ReceiverCompatibility.allowScreenHandoffRelease(screenPolicy, preset, borrowMode == ScreenBorrowMode.RELEASE) &&
+                (useDashboard || releaseCarWithEnabled)
         port.appendLog(
             "COMPAT: 借屏视频实验 mode=${borrowMode.key} dashboard=$useDashboard preset=$preset " +
-                "screenReturn=${screenPolicy.screenReturn.key} continue=$continueBorrow release=$releaseHandoff",
+                "screenReturn=${screenPolicy.screenReturn.key} continue=$continueBorrow release=$releaseHandoff " +
+                "carwithReleaseOptIn=$releaseCarWithEnabled",
         )
         val scale = scalePercent / 100f
         // 缩放后向下对齐偶数（H.264 要求）：虚拟屏/合成器/编码器

@@ -1,4 +1,4 @@
-/** 钉住声明仅从手动入口打开，以及移除接受状态后 remote 台架的实际权限边界。 */
+/** 钉住声明在新启动及手动入口出现，并保留 remote 台架的实际权限边界。 */
 package com.mcarplay.app.architecture
 
 import org.junit.Assert.assertEquals
@@ -8,17 +8,17 @@ import org.junit.Test
 
 /** 启动链涉及完整主页，用既有源码扫描器检查调用边，不驱动连接，无构造参数。 */
 class DisclaimerEntryTest {
-    /** 主页面只保留声明函数及手动点击调用，启动和恢复不得再打开，无入参和返回值。 */
+    /** 新启动先显示声明、关闭后再显示更新提示；菜单仍可随时手动重看，无入参和返回值。 */
     @Test
-    fun disclaimerCanOnlyBeOpenedFromItsManualEntry() {
+    fun disclaimerIsShownOnFreshLaunchAndManualEntry() {
         val activity = SourceTree.scan("MainActivity.kt").code.replace(Regex("\\s+"), " ")
 
-        assertEquals(2, Regex("\\bshowDisclaimer\\s*\\(").findAll(activity).count())
+        assertEquals(3, Regex("\\bshowDisclaimer\\s*\\(").findAll(activity).count())
         assertTrue(activity.contains("findViewById<LinearLayout>(R.id.btnDisclaimer).setOnClickListener { showDisclaimer() }"))
+        assertTrue(activity.contains("if (savedInstanceState == null) { showDisclaimer(afterDismiss = ::maybeShowWhatsNew) }"))
+        assertTrue(activity.contains("afterDismiss?.invoke()"))
+        assertTrue(activity.contains("else { maybeShowWhatsNew() }"))
         assertFalse(activity.contains("DisclaimerPrefs"))
-        assertFalse(activity.contains("disclaimerDeadlineAt"))
-        assertFalse(activity.contains("needsDisclaimerAtLaunch"))
-        assertTrue(activity.contains("maybeShowWhatsNew()"))
     }
 
     /** 只读窗口立即可关闭且不读写接受偏好，不引入退出任务或断连回调，无入参和返回值。 */

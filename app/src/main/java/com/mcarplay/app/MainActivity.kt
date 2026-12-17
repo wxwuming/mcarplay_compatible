@@ -904,9 +904,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 初始化连接主页与事件绑定，不自动打开免责声明。
+     * 初始化连接主页与事件绑定；新启动时展示安全与许可声明。
      * @param savedInstanceState 系统保存的界面状态，首次创建时为 null。
-     * @return 无；初始化后沿用安装更新提示流程。
+     * @return 无；首次创建在声明关闭后展示待处理的安装更新提示。
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1092,7 +1092,11 @@ class MainActivity : AppCompatActivity() {
             if (!isFinishing && !isDestroyed) applyContentLayout(startLandscape)
         }
 
-        maybeShowWhatsNew()
+        if (savedInstanceState == null) {
+            showDisclaimer(afterDismiss = ::maybeShowWhatsNew)
+        } else {
+            maybeShowWhatsNew()
+        }
     }
 
     /**
@@ -1141,8 +1145,12 @@ class MainActivity : AppCompatActivity() {
             )
     }
 
-    /** 底部「免责声明」手动入口：只读查看，无倒计时或接受要求，无入参和返回值。 */
-    private fun showDisclaimer() {
+    /**
+     * 显示可关闭的只读声明；启动调用方可在关闭后继续安装更新提示。
+     * @param afterDismiss 声明关闭后的可选后续操作。
+     * @return 无；保存当前声明弹窗引用，关闭后清理。
+     */
+    private fun showDisclaimer(afterDismiss: (() -> Unit)? = null) {
         if (activeDisclaimer?.isShowing == true) return
         activeDisclaimer =
             DisclaimerDialog
@@ -1150,6 +1158,7 @@ class MainActivity : AppCompatActivity() {
                     activity = this,
                     onDismiss = {
                         activeDisclaimer = null
+                        afterDismiss?.invoke()
                     },
                 )
     }
@@ -2379,7 +2388,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    /** 恢复主页状态对账和通知权限展示，不自动打开免责声明，无入参和返回值。 */
+    /** 恢复主页状态对账和通知权限展示；启动声明仅由新建 Activity 的 onCreate 显示，无入参和返回值。 */
     override fun onResume() {
         super.onResume()
         updateWiredConnectEntry()
@@ -2497,7 +2506,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         receiverDetectionDialog?.dismiss()
-        // 手动查看的声明窗口随宿主销毁，不在下次启动时恢复弹出。
+        // 声明窗口随宿主销毁；下次新启动仍会显示。
         runCatching { activeDisclaimer?.dismiss() }
         activeDisclaimer = null
         runCatching { activeWhatsNew?.dismiss() }

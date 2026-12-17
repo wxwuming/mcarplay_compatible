@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 手动查看的只读免责声明：标题固定 → 正文可滚动 → 底部关闭按钮固定。
+<!-- 可在启动及设置中查看的只读免责声明：标题固定 → 正文可滚动 → 底部关闭按钮固定。
      视觉与「选择目标车机」弹窗一致（bg_dialog_panel / M3 深色令牌 / 胶囊按钮）。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"

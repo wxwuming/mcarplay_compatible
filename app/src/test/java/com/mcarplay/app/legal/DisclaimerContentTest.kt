@@ -1,4 +1,4 @@
-/** 校验手动查看的声明保留完整中英文风险说明，且不引用已删除的接受控件。 */
+/** 校验启动和手动声明的中英文安全、维护者、来源与测试范围文案。 */
 package com.mcarplay.app.legal
 
 import org.junit.Assert.assertEquals
@@ -6,15 +6,21 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 只读正文与上游风险、权限及许可边界的回归，无构造参数。 */
+/** 只读正文与项目来源、风险、权限及许可边界的回归，无构造参数。 */
 class DisclaimerContentTest {
     /** 核对中文正文仍包含必需的风险和权限说明，无入参和返回值。 */
     @Test
     fun contentCoversMandatoryTopics() {
         val text = DisclaimerContent.sections.joinToString("\n") { it.title + "\n" + it.body }
-        assertTrue(text.contains("本轮 CarWith 桥接测试组合"))
-        assertTrue(text.contains("小米 17 Pro Max"))
-        assertTrue(text.contains("真实车机仍待验收"))
+        assertTrue(text.contains("Redmi K80 Pro"))
+        assertTrue(text.contains("MB_D-M2-6"))
+        assertTrue(text.contains("画面源是 dashboard"))
+        assertTrue(text.contains("CarWith 原生视频源验证"))
+        assertTrue(text.contains("CarWith 原生视频源仍需在这组设备上实车测试"))
+        assertFalse(text.contains("其他手机、其他 Android 版本、其他车型"))
+        assertTrue(text.contains("wxwuming"))
+        assertTrue(text.contains("wangxso/mcarplay"))
+        assertTrue(text.contains("CarDeck"))
         assertTrue(text.contains("驾驶安全"))
         assertTrue(text.contains("Shizuku"))
         assertTrue(text.contains("非官方"))
@@ -26,7 +32,12 @@ class DisclaimerContentTest {
     fun englishContentMirrorsChineseSections() {
         assertEquals(DisclaimerContent.sections.size, DisclaimerContent.sectionsEn.size)
         val text = DisclaimerContent.sectionsEn.joinToString("\n") { it.title + "\n" + it.body }
-        assertTrue(text.contains("Xiaomi 17 Pro Max"))
+        assertTrue(text.contains("Redmi K80 Pro"))
+        assertTrue(text.contains("dashboard video, not native CarWith video"))
+        assertTrue(text.contains("native CarWith video path still needs an in-car test on this setup"))
+        assertTrue(text.contains("wxwuming"))
+        assertTrue(text.contains("wangxso/mcarplay"))
+        assertTrue(text.contains("CarDeck"))
         assertTrue(text.contains("Driving safety"))
         assertTrue(text.contains("Shizuku"))
         assertTrue(text.contains("unofficial"))

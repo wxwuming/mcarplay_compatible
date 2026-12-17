@@ -1,11 +1,14 @@
 # 免责声明 / Disclaimer
 
-> 本文件与 App 内设置中手动查看的免责声明同源。App 内声明提供中英文正文，不在启动时自动弹出；
+> 本文件与 App 内启动及设置中查看的安全与许可声明同源。App 内声明提供中英文正文；新启动时显示可直接关闭的声明，
+> 不设倒计时或强制接受。
 > 本文件作为仓库层面的补充，供下载、分发、二次分发时一并向使用者提供。
 
 ## 非官方声明
 
-本项目（下称「本应用」）是一个**非官方的个人实验性项目**，与 Apple Inc.、
+本项目（下称「本应用」）是由 wxwuming 独立维护、开发兼容性修改并进行测试的**非官方个人实验性分支**，
+基于 [wangxso/mcarplay](https://github.com/wangxso/mcarplay)，并保留其 CarDeck 上游来源、原始版权及 MIT 许可证。
+这一维护说明不表示本分支原创全部上游代码。项目与 Apple Inc.、
 任何汽车制造商及其关联公司**均无关联**，未获得任何形式的授权、认证或背书。
 
 本应用**不是** MFi（Made for iPhone）认证产品，也不属于 Apple 的 CarPlay 生态官方实现。
@@ -33,16 +36,17 @@
 
 ## 已测试范围
 
-本轮 mcarplay CarWith 桥接在以下组合上验证：
+本分支设备记录中的用户报告组合如下；报告中的交接成功使用自绘 dashboard 画面源，不代表 CarWith 原生媒体源已经实车验证：
 
 | 角色 | 设备 |
 |---|---|
-| 手机 | 小米 17 Pro Max（2509FPN0BC），HyperOS OS4.0.4.0.XPBCNXM |
-| 原厂组件 | CarWith 4.0.20-20260923 / 小米 CarLife 8.8.4 |
-| 接收端 | PA2353 Android 14 平板 / DiPlay 0.2.21 |
+| 手机 | Redmi K80 Pro（24122RKC7C），Android 17；HyperOS 完整版本未知 |
+| 原厂组件 | CarWith 4.0.23-20261016 / 小米 CarLife 8.8.5 (274) |
+| 接收端 | 奔驰 MBUX（`MB_D-M2-6 / 5.0.0 / 320.17.8`，1748×720） |
 
-已验证视频、触控和音乐播放；导航提示、暂停恢复、完整稳定性和真实车机仍待验收。
-上游 CarDeck 的测试记录不作为本桥接的车型适配结论。应用最低 API 为 31，
+该轮用户反馈多次自绘源主屏交接释放和恢复后未再卡死；日志中 CarWith 原生视频帧为零，应用侧视频写出
+不能单独证明车机解码、实际声音或触控。该组合不能外推至其他手机、车型或固件；原生 CarWith 源交接仍待实车验收。
+上游 CarDeck 的测试记录不作为本分支的车型适配结论。应用最低 API 为 31，
 可选「应用横屏」功能需要 Android 14 及以上。
 
 ## 系统权限说明
@@ -77,8 +81,8 @@
 
 ## 第三方代码与许可
 
-[wxwuming/mcarplay_compatible](https://github.com/wxwuming/mcarplay_compatible) 是基于
-[wangxso/mcarplay](https://github.com/wangxso/mcarplay) 独立维护的兼容性分支，原项目源自
+[wxwuming/mcarplay_compatible](https://github.com/wxwuming/mcarplay_compatible) 是由 wxwuming 独立维护、开发和测试兼容性修改的分支，基于
+[wangxso/mcarplay](https://github.com/wangxso/mcarplay)，原项目源自
 [CarDeck](https://github.com/shaonialife/cardeck)。本分支保留[上游声明](NOTICE)和原始 MIT 许可证。
 依赖库与研究参考见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 第三方项目仍受其自身许可证约束；本项目的声明不会改变这些许可义务。
@@ -90,4 +94,4 @@
 
 ---
 
-*最后更新：2026-12-15*
+*最后更新：2026-12-17*

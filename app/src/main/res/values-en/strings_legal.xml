@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="disclaimer_reread">You can come back to this notice at any time (current version v%1$d).</string>
+    <string name="disclaimer_reread">Experimental software safety and license notice (text version v%1$d)</string>
 </resources>

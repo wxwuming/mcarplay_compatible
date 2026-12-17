@@ -1,4 +1,4 @@
-/** 仅在用户手动选择时展示可关闭的只读免责声明，不持有接受状态或启动门禁。 */
+/** 展示可关闭的只读安全与许可声明，不持有接受状态或启动门禁。 */
 package com.mcarplay.app.legal
 
 import android.app.Activity
@@ -11,7 +11,7 @@ import com.mcarplay.app.R
 import com.mcarplay.app.i18n.AppLanguage
 import com.mcarplay.app.ui.PanelWindow
 
-/** 菜单中的只读声明，无倒计时、滚动限制或接受按钮。 */
+/** 启动与菜单均可查看的只读声明，无倒计时、滚动限制或接受按钮。 */
 object DisclaimerDialog {
     /** 弹窗高度占可用屏幕的比例，留出外部点击关闭区域。 */
     private const val WINDOW_HEIGHT_FRACTION = 0.78f

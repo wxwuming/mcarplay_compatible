@@ -1,6 +1,6 @@
 # Connection Diagnostics
 
-[English README](../README.md) | [中文说明](../README.zh-CN.md)
+[English README](../README.en.md) | [中文说明](../README.md)
 
 Standard builds and all release builds export redacted reports. The explicitly
 disclosed `remote/debug` diagnostic export described below is unredacted.

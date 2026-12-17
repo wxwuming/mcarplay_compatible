@@ -13,7 +13,7 @@ import com.mcarplay.app.airplay.ExplicitStartClaimRetryTracker
 import com.mcarplay.app.airplay.ExplicitStartScreenClaim
 import com.mcarplay.app.airplay.PairVerifyClient
 import com.mcarplay.app.airplay.RecoveryOutcome
-import com.mcarplay.app.airplay.ScreenBorrowRelease
+import com.mcarplay.app.airplay.ScreenHandoffRelease
 import com.mcarplay.app.airplay.ScreenOwnership
 import com.mcarplay.app.airplay.ScreenOwnershipClient
 import com.mcarplay.app.airplay.ScreenOwnershipRuntime
@@ -602,13 +602,13 @@ object SessionController {
             streamPipeline.sender = value
         }
 
-    /** 已按借屏请求释放视频口但仍保有控制连接的会话，不能被普通蓝牙重连覆盖。 */
+    /** 已按主屏让出请求释放视频口但仍保有控制连接的会话，不能被普通蓝牙重连覆盖。 */
     internal val awaitingScreenReturn: Boolean
         get() {
-            val borrow = streamPipeline.screenBorrow ?: return false
+            val handoff = streamPipeline.screenHandoff ?: return false
             val client = currentClient ?: return false
-            return borrow.awaitingRebuild &&
-                borrow.belongsTo(client.modes, client.connectionGeneration) &&
+            return handoff.awaitingRebuild &&
+                handoff.belongsTo(client.modes, client.connectionGeneration) &&
                 client.sessionActive &&
                 !client.controlChannelClosed &&
                 !client.cancelled
@@ -3742,9 +3742,15 @@ object SessionController {
                     override val touchCount get() = this@SessionController.touchLogCount
                     override val forceKeyFrameCount get() = this@SessionController.forceKeyFrameCount
 
-                    /** 仅返回当前 [client] 对应轮次的借屏交接，退役后返回空。 */
-                    override fun screenBorrow(client: AirPlayClient): ScreenBorrowRelease? =
-                        streamPipeline.screenBorrow?.takeIf { it.belongsTo(client.modes, client.connectionGeneration) && !client.cancelled }
+                    /** 仅返回当前 [client] 对应轮次的主屏让出交接，退役后返回空。 */
+                    override fun screenHandoff(client: AirPlayClient): ScreenHandoffRelease? =
+                        streamPipeline.screenHandoff?.takeIf {
+                            it.belongsTo(
+                                client.modes,
+                                client.connectionGeneration,
+                            ) &&
+                                !client.cancelled
+                        }
 
                     override fun readRecovery(): (() -> RecoveryOutcome)? =
                         streamPipeline.recoveryOrNull()?.let { recover ->

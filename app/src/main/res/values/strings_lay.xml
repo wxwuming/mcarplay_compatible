@@ -37,11 +37,11 @@
     <string name="lay_no_paired">暂无已配对设备——请在下方扫描并点击配对</string>
     <string name="lay_nearby">附近的设备</string>
     <string name="lay_rescan">重新扫描</string>
-    <string name="lay_screen_borrow_mode">实验：车机借屏时的视频</string>
+    <string name="lay_screen_borrow_mode">实验：车机接管主屏时的视频</string>
     <string name="lay_screen_borrow_pause">暂停（默认）</string>
     <string name="lay_screen_borrow_continue">持续发送</string>
-    <string name="lay_screen_borrow_release">释放流（自绘）</string>
-    <string name="lay_screen_borrow_mode_desc">三选一，下次连接生效。持续发送适用于 CarWith 和自绘：高约束临时借屏时保持已有视频传输，不主动请求接管；普通接管仍暂停。释放流仅用于自绘，明确归还后重建。建议车型选自动。仅停车后手动打开影像测试，不能保证车机会隐藏收到的视频；若影响影像显示，立即停止投屏，改回暂停后重连。不要行驶中试用。</string>
+    <string name="lay_screen_borrow_release">交接时释放流（自绘）</string>
+    <string name="lay_screen_borrow_mode_desc">三选一，下次连接生效，默认暂停。持续发送适用于 CarWith 和自绘：只在高约束临时借屏时保持已有视频传输，不主动请求接管；普通 TAKE 仍暂停。交接时释放流仅用于自绘：收到主屏 TAKE 或优先级 500、禁止取消归还的 BORROW 后，在资源应答成功时关闭屏幕视频流，保留音频和控制连接；仅当车机明确让屏或通过 requestUI 同意拿回后才重建，不按超时抢屏。此实验尚未实车验证，不能保证解决车机卡死。建议车型选自动。先仅在安全停车状态测试一次普通主页往返；原车界面或影像异常时立即从手机停止连接，不要再测影像或行驶中试用。</string>
     <string name="lay_passat_return">实验：帕萨特回主界面再进 CarPlay</string>
     <string name="lay_passat_off">关闭</string>
     <string name="lay_passat_retry">失败重建</string>

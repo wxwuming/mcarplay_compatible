@@ -16,7 +16,7 @@ object CompatibilityPrefs {
     // 历史持久化键：中性化只改 Kotlin API，不改字符串，老安装的选择继续生效。
     private const val KEY_SCREEN_RETURN = "compat_passat_return_strategy"
 
-    /** 高约束借屏释放实验的布尔设置键。 */
+    /** 自绘主屏让出释放实验的兼容旧布尔设置键。 */
     private const val KEY_SCREEN_BORROW_RELEASE = "compat_screen_borrow_release"
 
     /** 互斥借屏视频策略的持久化键，优先于旧布尔设置。 */
@@ -122,7 +122,7 @@ object CompatibilityPrefs {
             .apply()
     }
 
-    /** 从 [context] 读取互斥借屏策略；未选择时返回暂停，旧开关为真时只保留释放策略。 */
+    /** 从 [context] 读取互斥主屏让出策略；未选择时返回暂停，旧开关为真时只保留释放策略。 */
     fun screenBorrowMode(context: Context): ScreenBorrowMode {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return if (prefs.contains(KEY_SCREEN_BORROW_MODE)) {

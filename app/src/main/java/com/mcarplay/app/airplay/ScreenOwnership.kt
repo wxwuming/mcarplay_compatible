@@ -123,30 +123,30 @@ internal class ScreenOwnership<C : Any>(
         client: C,
         stillClosed: () -> Boolean,
     ) {
-        val borrow = runtime.screenBorrow(client) ?: return
+        val handoff = runtime.screenHandoff(client) ?: return
         scheduling.executeControl {
-            if (borrow.awaitingRebuild && stillClosed()) {
-                failBorrow(client, borrow, "等待归还时控制连接已关闭")
+            if (handoff.awaitingRebuild && stillClosed()) {
+                failHandoff(client, handoff, "等待归还时控制连接已关闭")
             }
         }
     }
 
-    /** 仅在 [client] 和 [borrow] 仍属同一轮时记录 [reason] 并结束本轮，无返回值。 */
-    private fun failBorrow(
+    /** 仅在 [client] 和 [handoff] 仍属同一轮时记录 [reason] 并结束本轮，无返回值。 */
+    private fun failHandoff(
         client: C,
-        borrow: ScreenBorrowRelease,
+        handoff: ScreenHandoffRelease,
         reason: String,
     ) {
         if (runtime.connectCancelled ||
             runtime.currentClient !== client ||
             clients.isCancelled(client) ||
-            clients.generation(client) != borrow.generation ||
-            runtime.screenBorrow(client) !== borrow
+            clients.generation(client) != handoff.generation ||
+            runtime.screenHandoff(client) !== handoff
         ) {
             return
         }
-        log("SCREEN: 借屏交接失败：$reason")
-        borrow.endWait()
+        log("SCREEN: 主屏让出交接失败：$reason")
+        handoff.endWait()
         runtime.onRecoveryFailed(client)
     }
 
@@ -205,8 +205,8 @@ internal class ScreenOwnership<C : Any>(
                 log("SCREEN: $reason → 排队期间主屏流已恢复，只重申当前归属")
             }
             // 用户点图标时主屏本就归手机：车机停在原车界面却不认这个归属，先报让出、再报拿回
-            val borrow = runtime.screenBorrow(client)
-            val rebuildOnResourceReturn = runtime.receiverPolicy(client).rebuildScreenOnResourceReturn || borrow?.awaitingRebuild == true
+            val handoff = runtime.screenHandoff(client)
+            val rebuildOnResourceReturn = runtime.receiverPolicy(client).rebuildScreenOnResourceReturn || handoff?.awaitingRebuild == true
             if (request.retakeScreen &&
                 clients.phoneOwnsScreen(client) &&
                 !(rebuildOnResourceReturn && clients.screenNeedsRebuild(client))
@@ -225,8 +225,8 @@ internal class ScreenOwnership<C : Any>(
             ) {
                 return@control
             }
-            val ticket = borrow?.ticket
-            val returningBorrow = borrow?.awaitingRebuild == true && clients.phoneOwnsScreen(client)
+            val ticket = handoff?.ticket
+            val returningHandoff = handoff?.awaitingRebuild == true && clients.phoneOwnsScreen(client)
             val asserted = clients.assertModes(client, releaseScreen = false, expectedEpoch = connectionGeneration)
             if (runtime.connectCancelled ||
                 runtime.currentClient !== client ||
@@ -234,23 +234,23 @@ internal class ScreenOwnership<C : Any>(
             ) {
                 return@control
             }
-            if (borrow != null && ticket != null && asserted && !runtime.sessionStarting && runtime.videoRunning) {
-                when (borrow.releaseAfterAck(ticket, connectionGeneration)) {
-                    ScreenBorrowRelease.Outcome.Skipped -> Unit
-                    ScreenBorrowRelease.Outcome.Released -> {
-                        log("SCREEN: 已确认借屏并释放主屏流，等待车机归还")
+            if (handoff != null && ticket != null && asserted && !runtime.sessionStarting && runtime.videoRunning) {
+                when (handoff.releaseAfterAck(ticket, connectionGeneration)) {
+                    ScreenHandoffRelease.Outcome.Skipped -> Unit
+                    ScreenHandoffRelease.Outcome.Released -> {
+                        log("SCREEN: 已确认主屏让出并释放主屏流，等待车机归还或请求 UI")
                         return@control
                     }
-                    ScreenBorrowRelease.Outcome.Failed -> {
-                        failBorrow(client, borrow, "未能释放主屏流")
+                    ScreenHandoffRelease.Outcome.Failed -> {
+                        failHandoff(client, handoff, "未能释放主屏流")
                         return@control
                     }
                 }
             }
-            if (borrow?.awaitingRebuild == true) {
-                if (!returningBorrow || !clients.phoneOwnsScreen(client)) return@control
+            if (handoff?.awaitingRebuild == true) {
+                if (!returningHandoff || !clients.phoneOwnsScreen(client)) return@control
                 if (!asserted) {
-                    failBorrow(client, borrow, "归还声明未获确认")
+                    failHandoff(client, handoff, "归还声明未获确认")
                     return@control
                 }
             }
@@ -261,20 +261,20 @@ internal class ScreenOwnership<C : Any>(
             if (restoreScreen && rebuildScreen && recovery != null) {
                 when (recovery()) {
                     RecoveryOutcome.ABORTED -> {
-                        if (borrow?.awaitingRebuild == true && clients.phoneOwnsScreen(client)) {
-                            failBorrow(client, borrow, "归还后显示绑定失效")
+                        if (handoff?.awaitingRebuild == true && clients.phoneOwnsScreen(client)) {
+                            failHandoff(client, handoff, "归还后显示绑定失效")
                         }
                         return@control
                     }
                     RecoveryOutcome.FAILED -> {
-                        if (borrow?.awaitingRebuild == true) {
-                            failBorrow(client, borrow, "归还后无法重建屏幕流")
+                        if (handoff?.awaitingRebuild == true) {
+                            failHandoff(client, handoff, "归还后无法重建屏幕流")
                         } else {
                             runtime.onRecoveryFailed(client)
                         }
                         return@control
                     }
-                    RecoveryOutcome.RESTORED -> borrow?.endWait()
+                    RecoveryOutcome.RESTORED -> handoff?.endWait()
                 }
             }
             if (runtime.connectCancelled ||
@@ -448,8 +448,8 @@ internal interface ScreenOwnershipRuntime<C : Any> {
 
     fun readRecovery(): (() -> RecoveryOutcome)?
 
-    /** 返回 [client] 本轮安装的借屏实验，未启用或已退役返回空。 */
-    fun screenBorrow(client: C): ScreenBorrowRelease? = null
+    /** 返回 [client] 本轮安装的主屏让出实验，未启用或已退役返回空。 */
+    fun screenHandoff(client: C): ScreenHandoffRelease? = null
 
     fun reprime()
 

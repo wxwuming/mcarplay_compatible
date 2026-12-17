@@ -3,7 +3,7 @@ package com.mcarplay.app.session
 
 import android.app.Application
 import com.mcarplay.app.airplay.AirPlayClient
-import com.mcarplay.app.airplay.ScreenBorrowRelease
+import com.mcarplay.app.airplay.ScreenHandoffRelease
 import com.mcarplay.app.audio.CarLifeAudioBridge
 import com.mcarplay.app.carlife.CarLifeAudioEvent
 import com.mcarplay.app.carlife.CarLifeChannel
@@ -59,9 +59,9 @@ internal class StreamPipeline(
     @Volatile
     private var recovery: (() -> ScreenRecoveryResult)? = null
 
-    /** 本轮的借屏交接；未开启实验时不安装，随恢复闭包一起清理。 */
+    /** 本轮的主屏让出交接；未开启实验时不安装，随恢复闭包一起清理。 */
     @Volatile
-    var screenBorrow: ScreenBorrowRelease? = null
+    var screenHandoff: ScreenHandoffRelease? = null
         private set
 
     fun isFormalActive(): Boolean = formal?.isRunning == true
@@ -125,7 +125,7 @@ internal class StreamPipeline(
 
     /** 退役本轮所有屏幕流操作，无返回值。 */
     fun clearRecovery() {
-        screenBorrow = null
+        screenHandoff = null
         recovery = null
     }
 
@@ -206,7 +206,7 @@ internal class StreamPipeline(
      * @param port 本轮身份和控制通道操作。
      * @param rebuildOnResourceReturn 是否使用原有的资源归还重建策略。
      * @param dashboard 自绘显示绑定；空表示 CarWith。
-     * @param releaseOnBorrow 是否允许自绘仪表盘启用本轮高约束借屏实验；默认使用计划快照。
+     * @param releaseOnHandoff 是否允许自绘仪表盘启用本轮主屏让出释放实验；默认使用计划快照。
      * @return 无，安装的操作由控制队列串行调用。
      */
     fun installRecovery(
@@ -219,7 +219,7 @@ internal class StreamPipeline(
         port: ScreenRecoveryPort,
         rebuildOnResourceReturn: Boolean = false,
         dashboard: DashboardScreenRecovery? = null,
-        releaseOnBorrow: Boolean = plan.releaseOnBorrow,
+        releaseOnHandoff: Boolean = plan.releaseOnHandoff,
     ) {
         /** 返回待交接的显示或 CarLife 源是否仍属于本轮。 */
         fun sourceIsCurrent(): Boolean =
@@ -229,10 +229,10 @@ internal class StreamPipeline(
                 carLife()?.let { currentFormalSession() === it } == true
             }
 
-        val borrow =
-            if (releaseOnBorrow && dashboard != null) {
-                ports.log("COMPAT: 自绘 UI 已启用高约束借屏释放实验")
-                ScreenBorrowRelease(client.modes, client.connectionGeneration) release@{ ticket, epoch ->
+        val handoff =
+            if (releaseOnHandoff && dashboard != null) {
+                ports.log("COMPAT: 自绘 UI 已启用主屏接管或借用时释放视频流实验")
+                ScreenHandoffRelease(client.modes, client.connectionGeneration) release@{ ticket, epoch ->
                     val previous =
                         ports.withControllerLock {
                             val active = sender ?: return@withControllerLock null
@@ -241,7 +241,7 @@ internal class StreamPipeline(
                                 !port.isCurrentClient(client) ||
                                 !dashboard.isCurrent() ||
                                 port.phoneOwnsScreen(client) ||
-                                screenBorrow?.ticket !== ticket ||
+                                screenHandoff?.ticket !== ticket ||
                                 client.connectionGeneration != epoch ||
                                 client.controlChannelClosed ||
                                 !active.isRunning ||
@@ -251,23 +251,23 @@ internal class StreamPipeline(
                             }
                             sender = null
                             active
-                        } ?: return@release ScreenBorrowRelease.Outcome.Skipped
+                        } ?: return@release ScreenHandoffRelease.Outcome.Skipped
                     try {
                         previous.quiesceForOrderlyStop()
                         if (!dashboard.detachEncoder()) {
-                            ports.log("SCREEN: 借屏时无法分离自绘编码器")
-                            return@release ScreenBorrowRelease.Outcome.Failed
+                            ports.log("SCREEN: 让出主屏时无法分离自绘编码器")
+                            return@release ScreenHandoffRelease.Outcome.Failed
                         }
                         plan.hooks.onScreenOutputSuspended(true)
                         client.recordMediaStreamSuspended(true, expectedEpoch = epoch)
                         if (port.teardownScreenStream(client, epoch)) {
-                            ScreenBorrowRelease.Outcome.Released
+                            ScreenHandoffRelease.Outcome.Released
                         } else {
-                            ScreenBorrowRelease.Outcome.Failed
+                            ScreenHandoffRelease.Outcome.Failed
                         }
                     } catch (error: Exception) {
-                        ports.log("SCREEN: 借屏释放异常：${error.javaClass.simpleName}")
-                        ScreenBorrowRelease.Outcome.Failed
+                        ports.log("SCREEN: 主屏让出释放异常：${error.javaClass.simpleName}")
+                        ScreenHandoffRelease.Outcome.Failed
                     } finally {
                         previous.stop()
                     }
@@ -298,7 +298,7 @@ internal class StreamPipeline(
                         if (!canRestore() ||
                             !sourceIsCurrent() ||
                             (dashboard == null && output?.sender !== previous) ||
-                            (previous == null && !rebuildOnResourceReturn && borrow?.awaitingRebuild != true)
+                            (previous == null && !rebuildOnResourceReturn && handoff?.awaitingRebuild != true)
                         ) {
                             return@withControllerLock false
                         }
@@ -368,7 +368,7 @@ internal class StreamPipeline(
                     }
                 }
             }
-        screenBorrow = borrow
+        screenHandoff = handoff
     }
 
     /** 正式会话的 CarLife 源：输出按当前 [output] 路由，旧轮迟到回调被隔离。 */
@@ -497,7 +497,7 @@ internal class ScreenSenderPlan(
     /** 与持屏权独立的本轮持续发送许可，由当前发送端再检查自身身份和实际出帧。 */
     val continueScreenBorrow: () -> Boolean = { false },
     /** 与持续发送共用同一偏好快照，不能同时启用释放实验。 */
-    val releaseOnBorrow: Boolean = false,
+    val releaseOnHandoff: Boolean = false,
 )
 
 /**

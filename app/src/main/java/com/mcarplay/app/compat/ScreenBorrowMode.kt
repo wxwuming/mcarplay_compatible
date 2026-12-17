@@ -16,7 +16,7 @@ sealed class ScreenBorrowMode(
     /** 实验：有效临时借屏时维持已开始的视频传输，不改变持屏权。 */
     data object CONTINUE : ScreenBorrowMode("continue")
 
-    /** 既有自绘实验：借屏时释放视频流，明确归还后重建。 */
+    /** 自绘实验：车机接管或借用主屏时释放视频流，明确归还后重建。 */
     data object RELEASE : ScreenBorrowMode("release")
 
     companion object {

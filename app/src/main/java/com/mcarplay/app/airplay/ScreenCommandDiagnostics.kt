@@ -45,20 +45,24 @@ internal object ScreenCommandDiagnostics {
     /**
      * 读取本控制客户端的仲裁状态；各个值是观察快照，不作为新的控制条件。
      * @param modes 本连接的仲裁器，不读取全局当前视频发送端。
-     * @return 当前/永久归属、待重建和借用令牌是否存在，不包含令牌或设备标识。
+     * @return 当前/永久归属、待重建及借用/让屏令牌状态，不包含令牌或设备标识。
      */
     fun state(modes: ModeArbiter): String {
         val description: String
         val resources: List<Map<String, Any?>>
         val borrowed: Boolean
+        val handoffPending: Boolean
         val rebuild: Boolean
         synchronized(modes) {
             description = modes.describe()
             resources = modes.resourcesPayload()
             borrowed = modes.screenBorrowTicket != null
+            handoffPending = modes.screenHandoffTicket != null
             rebuild = modes.screenNeedsRebuild
         }
-        return "$description resources=${PlistShape.describe(resources)} borrowTicket=$borrowed needsRebuild=$rebuild"
+        return "$description resources=${PlistShape.describe(
+            resources,
+        )} borrowTicket=$borrowed needsRebuild=$rebuild handoffTicket=$handoffPending"
     }
 
     /**

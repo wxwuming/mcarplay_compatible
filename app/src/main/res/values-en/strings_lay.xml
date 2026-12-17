@@ -37,11 +37,11 @@
     <string name="lay_no_paired">No paired devices yet; scan below and tap one to pair</string>
     <string name="lay_nearby">Nearby devices</string>
     <string name="lay_rescan">Scan again</string>
-    <string name="lay_screen_borrow_mode">Experimental: video during a screen loan</string>
+    <string name="lay_screen_borrow_mode">Experimental: video when the car takes the screen</string>
     <string name="lay_screen_borrow_pause">Pause (default)</string>
     <string name="lay_screen_borrow_continue">Keep sending</string>
-    <string name="lay_screen_borrow_release">Release (dashboard)</string>
-    <string name="lay_screen_borrow_mode_desc">Choose one; reconnect to apply. Keep sending works with CarWith and the dashboard: an exclusive temporary loan keeps existing video transmission without requesting control; ordinary screen takeovers still pause. Release is dashboard-only and rebuilds on explicit return. Use Automatic. Test only while parked by manually opening the camera. The receiver may not hide incoming video; if it affects the camera, stop projection immediately, select Pause and reconnect. Do not test while driving.</string>
+    <string name="lay_screen_borrow_release">Release on handoff (dashboard)</string>
+    <string name="lay_screen_borrow_mode_desc">Choose one; reconnect to apply. Pause is the default. Keep sending works with CarWith and the dashboard only during an exclusive high-priority temporary loan; ordinary TAKE still pauses. Release on handoff is dashboard-only: after a successful modes response to screen TAKE or a priority-500 BORROW with unborrowConstraint=1000, it closes the screen video stream but keeps audio and control connected. It rebuilds only after an explicit screen return or an allowed requestUI; it never reclaims the screen on a timer. This experiment has not been vehicle-tested and may not fix the freeze. Use Automatic. First test one ordinary home-screen round trip while safely parked. If the car UI or camera misbehaves, stop projection from the phone immediately; do not continue testing the camera or test while driving.</string>
     <string name="lay_passat_return">Experimental: Passat return to CarPlay</string>
     <string name="lay_passat_off">Off</string>
     <string name="lay_passat_retry">Rebuild on fail</string>

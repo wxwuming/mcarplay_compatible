@@ -132,11 +132,25 @@ class ScreenCommandDiagnosticsTest {
         assertTrue(state, state.contains("主屏=车机借用(约束 1000)"))
         assertTrue(state, state.contains("resourceID=1, entity=2, permanentEntity=1"))
         assertTrue(state, state.contains("borrowTicket=true needsRebuild=true"))
+        assertTrue(state, state.contains("handoffTicket=true"))
         assertEquals(before, modes.resourcesPayload())
         assertEquals(ticket, modes.screenBorrowTicket)
         assertFalse(modes.onUserRequestedUi().allowed)
         modes.onChangeModes(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
         assertTrue(ScreenCommandDiagnostics.state(modes).contains("resourceID=1, entity=1, permanentEntity=1"))
+    }
+
+    /** 无入参；验证普通 TAKE 的让屏票据可见且不会误报为高约束借用，无返回值。 */
+    @Test
+    fun stateSeparatesOrdinaryTakeHandoffFromExclusiveBorrow() {
+        val modes = ModeArbiter()
+        modes.onChangeModes(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_TAKE))
+
+        val state = ScreenCommandDiagnostics.state(modes)
+
+        assertTrue(state, state.contains("borrowTicket=false"))
+        assertTrue(state, state.contains("handoffTicket=true"))
+        assertTrue(state, state.contains("needsRebuild=true"))
     }
 
     /** 将 [params] 包装成测试命令，返回固定类型的输入字典。 */

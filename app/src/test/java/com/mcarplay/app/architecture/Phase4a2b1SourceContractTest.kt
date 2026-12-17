@@ -53,9 +53,10 @@ class Phase4a2b1SourceContractTest {
 
         assertTrue(screenPlanFactory.contains("DisplaySurfaceReport.fitWithinCanvasLimits("))
         assertEquals(3, Regex("""port\.isCurrentClient\(\)""").findAll(screenPlanFactory).count())
-        assertTrue(screenPlanFactory.contains("continueBorrow && scope.isActive && port.isCurrentClient() && !client.cancelled"))
-        assertTrue(screenPlanFactory.contains("client.isConnectionCurrent(generation)"))
-        assertTrue(screenPlanFactory.contains("!client.modes.phoneOwnsScreen && client.modes.screenBorrowTicket != null"))
+        val normalizedScreenPlanFactory = screenPlanFactory.replace(Regex("\\s+"), " ")
+        assertTrue(normalizedScreenPlanFactory.contains("continueBorrow && scope.isActive && port.isCurrentClient() && !client.cancelled"))
+        assertTrue(normalizedScreenPlanFactory.contains("client.isConnectionCurrent(generation)"))
+        assertTrue(normalizedScreenPlanFactory.contains("!client.modes.phoneOwnsScreen && client.modes.screenBorrowTicket != null"))
     }
 
     private fun functionBody(

@@ -3,8 +3,8 @@ package com.mcarplay.app.session
 
 import android.app.Application
 import com.mcarplay.app.airplay.ModeArbiter
-import com.mcarplay.app.airplay.ScreenBorrowRelease
 import com.mcarplay.app.airplay.ScreenBorrowReplay
+import com.mcarplay.app.airplay.ScreenHandoffRelease
 import com.mcarplay.app.carlife.CarLifeSessionRegistry
 import com.mcarplay.app.session.StreamPipelineTestSupport.client
 import com.mcarplay.app.session.StreamPipelineTestSupport.plan
@@ -92,12 +92,12 @@ class StreamPipelineIntegrationTest {
         withDataServer { server ->
             val port = readyPort(server)
             val previous = installDashboard(port)
-            val borrow = checkNotNull(pipeline.screenBorrow)
+            val handoff = checkNotNull(pipeline.screenHandoff)
             client.modes.onChangeModes(ScreenBorrowReplay.request())
             port.phoneOwns = false
             val epoch = client.connectionGeneration
-            assertEquals(ScreenBorrowRelease.Outcome.Released, borrow.releaseAfterAck(borrow.ticket, epoch))
-            assertEquals(listOf("borrow:$epoch"), port.calls)
+            assertEquals(ScreenHandoffRelease.Outcome.Released, handoff.releaseAfterAck(handoff.ticket, epoch))
+            assertEquals(listOf("handoff:$epoch"), port.calls)
             assertEquals(1, dashboard.detachCount)
             assertFalse(previous.isRunning)
             assertNull(pipeline.sender)
@@ -108,7 +108,7 @@ class StreamPipelineIntegrationTest {
             client.modes.onChangeModes(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
             port.phoneOwns = true
             assertEquals(ScreenRecoveryResult.RESTORED, recover())
-            borrow.endWait()
+            handoff.endWait()
             val replacement = checkNotNull(pipeline.sender)
             try {
                 assertTrue(replacement.isRunning)
@@ -117,7 +117,43 @@ class StreamPipelineIntegrationTest {
                 assertNull(pipeline.outputSender())
                 assertNull(pipeline.currentFormalSession())
                 pipeline.clearRecovery()
-                assertNull(pipeline.screenBorrow)
+                assertNull(pipeline.screenHandoff)
+            } finally {
+                replacement.stop()
+            }
+        }
+    }
+
+    /** 验证普通 TAKE 的显式实验只释放屏幕流，并在车机 UNTAKE 后恢复自绘发送端。 */
+    @Test
+    fun ordinaryTakeReleasesDashboardStreamAndUntakeRestoresIt() {
+        withDataServer { server ->
+            val port = readyPort(server)
+            val previous = installDashboard(port)
+            val handoff = checkNotNull(pipeline.screenHandoff)
+            val epoch = client.connectionGeneration
+            client.modes.onChangeModes(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_TAKE))
+            port.phoneOwns = false
+
+            assertEquals(ScreenHandoffRelease.Outcome.Released, handoff.releaseAfterAck(handoff.ticket, epoch))
+            assertEquals(listOf("handoff:$epoch"), port.calls)
+            assertFalse(previous.isRunning)
+            assertNull(pipeline.sender)
+            assertTrue(client.modes.phoneOwnsAudio)
+
+            client.modes.onChangeModes(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNTAKE))
+            port.phoneOwns = true
+            assertEquals(ScreenRecoveryResult.RESTORED, recover())
+            handoff.endWait()
+
+            val replacement = checkNotNull(pipeline.sender)
+            try {
+                assertTrue(replacement.isRunning)
+                assertSame(replacement, dashboard.attached)
+                assertEquals(
+                    listOf("handoff:$epoch", "teardown", "run", "record", "restored"),
+                    port.calls,
+                )
             } finally {
                 replacement.stop()
             }
@@ -131,9 +167,9 @@ class StreamPipelineIntegrationTest {
         val original = installDashboard(port, firstFrame = false)
         try {
             client.modes.onChangeModes(ScreenBorrowReplay.request())
-            val borrow = checkNotNull(pipeline.screenBorrow)
-            borrow.releaseAfterAck(borrow.ticket, client.connectionGeneration)
-            assertFalse(borrow.awaitingRebuild)
+            val handoff = checkNotNull(pipeline.screenHandoff)
+            handoff.releaseAfterAck(handoff.ticket, client.connectionGeneration)
+            assertFalse(handoff.awaitingRebuild)
             assertTrue(port.calls.isEmpty())
             assertSame(original, pipeline.sender)
         } finally {
@@ -144,9 +180,9 @@ class StreamPipelineIntegrationTest {
     /** 验证开关不改变 CarWith 输出与正常退役，无返回值。 */
     @Test
     fun carLifeSourceKeepsItsSenderWhenExperimentIsEnabled() {
-        val original = install(FakeRecoveryPort(), running = true, releaseOnBorrow = true)
+        val original = install(FakeRecoveryPort(), running = true, releaseOnHandoff = true)
         client.modes.onChangeModes(ScreenBorrowReplay.request())
-        assertNull(pipeline.screenBorrow)
+        assertNull(pipeline.screenHandoff)
         assertSame(original, pipeline.outputSender())
         pipeline.handleEnded(session, "CarWith 退出")
         assertFalse(original.isRunning)
@@ -161,10 +197,10 @@ class StreamPipelineIntegrationTest {
             port.teardownResult = false
             if (timeout) port.onTeardown = { throw SocketTimeoutException() }
             val original = installDashboard(port)
-            val borrow = checkNotNull(pipeline.screenBorrow)
+            val handoff = checkNotNull(pipeline.screenHandoff)
             client.modes.onChangeModes(ScreenBorrowReplay.request())
-            assertEquals(ScreenBorrowRelease.Outcome.Failed, borrow.releaseAfterAck(borrow.ticket, client.connectionGeneration))
-            assertFalse(borrow.awaitingRebuild)
+            assertEquals(ScreenHandoffRelease.Outcome.Failed, handoff.releaseAfterAck(handoff.ticket, client.connectionGeneration))
+            assertFalse(handoff.awaitingRebuild)
             assertFalse(original.isRunning)
             assertNull(pipeline.sender)
             client.modes.onChangeModes(ScreenBorrowReplay.request(ModeArbiter.TRANSFER_UNBORROW))
@@ -177,14 +213,14 @@ class StreamPipelineIntegrationTest {
         val port = FakeRecoveryPort().apply { phoneOwns = false }
         val original = installDashboard(port)
         try {
-            val borrow = checkNotNull(pipeline.screenBorrow)
+            val handoff = checkNotNull(pipeline.screenHandoff)
             client.modes.onChangeModes(ScreenBorrowReplay.request())
-            assertEquals(ScreenBorrowRelease.Outcome.Skipped, borrow.releaseAfterAck(borrow.ticket, client.connectionGeneration - 1))
+            assertEquals(ScreenHandoffRelease.Outcome.Skipped, handoff.releaseAfterAck(handoff.ticket, client.connectionGeneration - 1))
             dashboard.current = false
-            assertEquals(ScreenBorrowRelease.Outcome.Skipped, borrow.releaseAfterAck(borrow.ticket, client.connectionGeneration))
+            assertEquals(ScreenHandoffRelease.Outcome.Skipped, handoff.releaseAfterAck(handoff.ticket, client.connectionGeneration))
             assertSame(original, pipeline.sender)
             assertEquals(0, dashboard.detachCount)
-            assertFalse(borrow.awaitingRebuild)
+            assertFalse(handoff.awaitingRebuild)
         } finally {
             original.stop()
         }
@@ -256,22 +292,22 @@ class StreamPipelineIntegrationTest {
                 .setLong(original, 1L)
         }
         pipeline.sender = original
-        pipeline.installRecovery(plan(hooks), client, { null }, null, "display", "a", port, dashboard = dashboard, releaseOnBorrow = true)
+        pipeline.installRecovery(plan(hooks), client, { null }, null, "display", "a", port, dashboard = dashboard, releaseOnHandoff = true)
         return original
     }
 
-    /** 用 [port] 安装恢复操作；按 [running] 与 [releaseOnBorrow] 初始化发送状态和实验，返回原发送端。 */
+    /** 用 [port] 安装恢复操作；按 [running] 与 [releaseOnHandoff] 初始化发送状态和实验，返回原发送端。 */
     private fun install(
         port: FakeRecoveryPort,
         running: Boolean,
-        releaseOnBorrow: Boolean = false,
+        releaseOnHandoff: Boolean = false,
     ): VideoSender {
         val original = sender()
         if (running) setSenderRunning(original, true)
         pipeline.claim(CarLifeSessionRegistry.Owner.FORMAL, session)
         pipeline.sender = original
         pipeline.publishOutput("a", original)
-        pipeline.installRecovery(plan(hooks), client, { session }, null, "display", "a", port, releaseOnBorrow = releaseOnBorrow)
+        pipeline.installRecovery(plan(hooks), client, { session }, null, "display", "a", port, releaseOnHandoff = releaseOnHandoff)
         return original
     }
 

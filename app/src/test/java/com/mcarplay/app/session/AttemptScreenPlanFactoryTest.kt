@@ -70,7 +70,7 @@ class AttemptScreenPlanFactoryTest {
                         assertFalse(built.plan.continueScreenBorrow())
                         client.modes.onChangeModes(ScreenBorrowReplay.request())
                         assertEquals(mode == ScreenBorrowMode.CONTINUE, built.plan.continueScreenBorrow())
-                        assertEquals(dashboard && mode == ScreenBorrowMode.RELEASE, built.plan.releaseOnBorrow)
+                        assertEquals(dashboard && mode == ScreenBorrowMode.RELEASE, built.plan.releaseOnHandoff)
                         assertFalse(client.modes.onUserRequestedUi().allowed)
                         assertFalse(client.modes.phoneOwnsScreen)
                         port.currentClient = false

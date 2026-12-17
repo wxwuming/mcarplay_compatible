@@ -106,11 +106,11 @@ internal class AttemptScreenPlanFactory(
         val scope = attempt.scope
         val generation = client.connectionGeneration
         val continueBorrow = ReceiverCompatibility.allowScreenBorrowContinue(screenPolicy, preset, borrowMode == ScreenBorrowMode.CONTINUE)
-        val releaseBorrow =
-            useDashboard && ReceiverCompatibility.allowScreenBorrowRelease(screenPolicy, preset, borrowMode == ScreenBorrowMode.RELEASE)
+        val releaseHandoff =
+            useDashboard && ReceiverCompatibility.allowScreenHandoffRelease(screenPolicy, preset, borrowMode == ScreenBorrowMode.RELEASE)
         port.appendLog(
             "COMPAT: 借屏视频实验 mode=${borrowMode.key} dashboard=$useDashboard preset=$preset " +
-                "screenReturn=${screenPolicy.screenReturn.key} continue=$continueBorrow release=$releaseBorrow",
+                "screenReturn=${screenPolicy.screenReturn.key} continue=$continueBorrow release=$releaseHandoff",
         )
         val scale = scalePercent / 100f
         // 缩放后向下对齐偶数（H.264 要求）：虚拟屏/合成器/编码器
@@ -170,13 +170,16 @@ internal class AttemptScreenPlanFactory(
                         !(screenPolicy.rebuildScreenOnResourceReturn && client.modes.screenNeedsRebuild)
                 },
                 continueScreenBorrow = {
-                    continueBorrow && scope.isActive && port.isCurrentClient() && !client.cancelled &&
+                    continueBorrow &&
+                        scope.isActive &&
+                        port.isCurrentClient() &&
+                        !client.cancelled &&
                         client.isConnectionCurrent(generation) &&
                         synchronized(client.modes) {
                             !client.modes.phoneOwnsScreen && client.modes.screenBorrowTicket != null
                         }
                 },
-                releaseOnBorrow = releaseBorrow,
+                releaseOnHandoff = releaseHandoff,
                 transcodeOnGeometryMismatch =
                     client.receiverCompatibility().transcodeOnGeometryMismatch && setup.displayFromInfo,
                 // 宽高比自动转码同样受 Policy 约束：手动「通用」关闭，

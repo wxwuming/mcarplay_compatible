@@ -42,7 +42,12 @@ internal class ModeArbiter {
 
     /** 本次高约束借屏的本地身份，区分等待应答期间发生的归还和再次借用，不保存车机标识。 */
     @Volatile
-    var screenBorrowTicket: ScreenBorrowRelease.Ticket? = null
+    var screenBorrowTicket: ScreenHandoffRelease.Ticket? = null
+        private set
+
+    /** 运行期 TAKE 或高约束 BORROW 让出主屏时的本地身份，供显式释放屏幕流实验复核。 */
+    @Volatile
+    var screenHandoffTicket: ScreenHandoffRelease.Ticket? = null
         private set
 
     /** 屏幕当前是否归手机（诊断与是否值得补关键帧）。 */
@@ -101,6 +106,7 @@ internal class ModeArbiter {
         screen.permanent = Entity.CONTROLLER
         screen.borrowed = false
         screenBorrowTicket = null
+        screenHandoffTicket = null
         val rebuild = screenRelinquished
         return UiRequest("请求显示 UI，拿回主屏（车机约束 $constraint ≤ userInitiated）$audioNote", retake = false, rebuildStream = rebuild)
     }
@@ -177,6 +183,7 @@ internal class ModeArbiter {
     @Synchronized
     fun onUserReturnedToCar(): String {
         screenBorrowTicket = null
+        screenHandoffTicket = null
         for (resource in resources.values) {
             resource.owner = Entity.ACCESSORY
             resource.permanent = Entity.ACCESSORY
@@ -234,6 +241,9 @@ internal class ModeArbiter {
             val resource = resources[resourceId] ?: continue
             val previousOwner = resource.owner
             val type = (request["transferType"] as? Number)?.toInt() ?: continue
+            val rawTransferType = (request["transferType"] as? Number)?.toDouble()
+            val rawPriority = (request["transferPriority"] as? Number)?.toDouble()
+            val rawUnborrowConstraint = (request["unborrowConstraint"] as? Number)?.toDouble()
             val priority = (request["transferPriority"] as? Number)?.toInt() ?: PRIORITY_NICE_TO_HAVE
             val takeConstraint = (request["takeConstraint"] as? Number)?.toInt() ?: CONSTRAINT_ANYTIME
             val borrowConstraint = (request["borrowConstraint"] as? Number)?.toInt() ?: CONSTRAINT_ANYTIME
@@ -278,11 +288,25 @@ internal class ModeArbiter {
                 screenBorrowTicket =
                     when {
                         initial ||
-                            (request["transferType"] as? Number)?.toDouble() != TRANSFER_BORROW.toDouble() ||
-                            (request["transferPriority"] as? Number)?.toDouble() != PRIORITY_USER_INITIATED.toDouble() ||
-                            (request["unborrowConstraint"] as? Number)?.toDouble() != CONSTRAINT_NEVER.toDouble() -> null
-                        relinquishing -> ScreenBorrowRelease.Ticket()
+                            rawTransferType != TRANSFER_BORROW.toDouble() ||
+                            rawPriority != PRIORITY_USER_INITIATED.toDouble() ||
+                            rawUnborrowConstraint != CONSTRAINT_NEVER.toDouble() -> null
+                        relinquishing -> ScreenHandoffRelease.Ticket()
                         else -> screenBorrowTicket
+                    }
+                val releasableTransfer =
+                    rawTransferType == TRANSFER_TAKE.toDouble() ||
+                        (
+                            rawTransferType == TRANSFER_BORROW.toDouble() &&
+                                rawPriority == PRIORITY_USER_INITIATED.toDouble() &&
+                                rawUnborrowConstraint == CONSTRAINT_NEVER.toDouble()
+                        )
+                screenHandoffTicket =
+                    when {
+                        initial || type == TRANSFER_UNTAKE || type == TRANSFER_UNBORROW -> null
+                        !releasableTransfer -> null
+                        relinquishing -> ScreenHandoffRelease.Ticket()
+                        else -> screenHandoffTicket
                     }
             }
         }

@@ -266,7 +266,7 @@ internal class FakeRecoveryPort : ScreenRecoveryPort {
         client: AirPlayClient,
         expectedEpoch: Long?,
     ): Boolean {
-        calls += if (expectedEpoch == null) "teardown" else "borrow:$expectedEpoch"
+        calls += if (expectedEpoch == null) "teardown" else "handoff:$expectedEpoch"
         onTeardown?.invoke()
         return teardownResult
     }

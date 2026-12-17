@@ -81,7 +81,7 @@ versions signed by the same key. See [update behavior and limitations](docs/UPDA
 | The car hotspot has no Internet access | Projection works offline. Enable Wi-Fi and mobile data on the phone and leave **Prefer car network** off. If Android keeps joining the hotspot automatically, disable auto-connect for that hotspot only. |
 | Wi-Fi disconnects during discovery after joining | While parked, keep the app in the foreground. If prompted, tap **Retry** to request the projection-only network once. Export a diagnostic report if it disconnects again. |
 | The receiver requires the phone's real Bluetooth address | Enter the address from Android settings under **Before you connect → Phone Bluetooth address**, or authorize Shizuku to read it. Do not post it in a public issue. |
-| The dashboard freezes with music playing, or CarPlay hangs after leaving the car's camera view | Stop the session on the phone. While parked, try only the screen-loan option below. Note when you exit the camera, whether CarPlay returns automatically or by tapping its icon, whether video and touch recover, and whether you can reach the car's home screen. |
+| CarWith or the dashboard freezes after leaving the car's camera view | Stop the session on the phone. While parked, compare one screen-loan video policy at a time. Note when you exit the camera, whether CarPlay returns automatically or by tapping its icon, whether video and touch recover, and whether you can reach the car's home screen. |
 
 <details>
 <summary>Compatibility fallbacks and experiments: try only the one matching your symptom</summary>
@@ -91,7 +91,8 @@ If it does not help, the screen goes black or the session disconnects, stop on t
 
 | Option | When to try it and what to watch for |
 | --- | --- |
-| Release video when the car borrows the screen | Custom dashboard only, with the vehicle profile on Automatic. Stops video but keeps audio when the car takes exclusive control of the screen. Rebuilds video only when the car returns the screen. Still needs vehicle testing. |
+| Video during a screen loan → Keep sending | Pause is the default. Use Automatic with native CarWith or the dashboard. Keeps existing video transmission during an exclusive temporary loan without requesting control; ordinary takeovers still pause. Refreshes configuration and the IDR on return. The receiver may not hide incoming video: compare only while parked by manually opening the camera. If it affects the camera, stop projection immediately and select Pause. Not vehicle-tested. |
+| Video during a screen loan → Release (dashboard) | Mutually exclusive with Keep sending. Custom dashboard only, with Automatic selected. Stops video but keeps audio during an exclusive loan, rebuilding only on explicit return without requesting control. Still needs vehicle testing. An enabled legacy release switch preserves only this option. |
 | Transcode immediately on size mismatch | Try for a black or stretched CarWith picture when the source size differs from the negotiated stream size. Transcoding increases phone heat and power consumption. |
 | Try audio when no format is declared | Tries PCM at 48 kHz if the car can play sound but advertises no usable media format. May cause silence or a disconnect. |
 | Try unencrypted after pairing fails | Only for older receivers known to accept unencrypted sessions exclusively. Tries one unencrypted session after ordinary pairing failure, never after a 403 response. |

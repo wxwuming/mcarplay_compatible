@@ -82,7 +82,7 @@ still-redacted recent runtime history.
 - Source H.264 frames, video transport writes, native PCM chunks and sent audio
   packets are separate evidence. Writes do not prove receiver display or sound.
 - `SCREEN_OUTPUT` events and the snapshot field `screenSuspended` distinguish an
-  intentional main-screen pause from transport stalling. While the head unit owns
+  intentional main-screen pause from transport stalling. Normally, while the head unit owns
   the screen, the report states that video is suspended instead of warning that no
   new frame was written. Only a successful frame write by the current sender with
   the screen back on the phone clears the pause. Decoder configuration, an IDR
@@ -90,9 +90,14 @@ still-redacted recent runtime history.
   receiver display confirmation. Normally the screen socket and keepAlive stay
   active; the opt-in dashboard borrow experiment releases that stream and retains
   the session and audio until the receiver explicitly returns the screen.
-- `COMPAT: 借屏释放实验` reports the saved switch (`enabled`), dashboard selection,
-  profile, return policy and the resulting `active` flag for this connection. An
-  active experiment is not proof of a teardown: look for `已确认借屏并释放主屏流`.
+- `COMPAT: 借屏视频实验` reports the saved mode (`pause`, `continue`, `release`), dashboard selection,
+  profile, return policy and eligibility (`continue`, `release`) for this connection.
+  The two experiments are mutually exclusive; older reports use `COMPAT: 借屏释放实验`.
+  Eligibility is not evidence of output or teardown: look for actual video-write counts or
+  `已确认借屏并释放主屏流`. `借屏持续送帧已放行` means the current, already-started sender
+  admitted a frame during an eligible loan, not that its write completed or the receiver hid it.
+  Continuing output is not a pause and still receives blocked-write health monitoring.
+  Explicit return still waits for an IDR and refreshes configuration; no return is inferred.
   `EVENT: 主屏事件` numbers `changeModes` and `requestUI` together on each event
   channel and distinguishes dispatched events from stale or stopped attempts.
   The resource declaration reason includes the last main-screen `transferType`

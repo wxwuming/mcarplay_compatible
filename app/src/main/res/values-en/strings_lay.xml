@@ -39,8 +39,11 @@
     <string name="lay_no_paired">No paired devices yet; scan below and tap one to pair</string>
     <string name="lay_nearby">Nearby devices</string>
     <string name="lay_rescan">Scan again</string>
-    <string name="lay_screen_borrow_release">Experimental: release video when the car borrows the screen</string>
-    <string name="lay_screen_borrow_release_desc">Off by default. Custom dashboard only. Try while parked if video freezes with audio still playing and you cannot return to the native home screen. Stops video on an exclusive screen loan and rebuilds it when the car returns the screen. Use Auto and reconnect to apply. If the screen goes black or the session disconnects, turn this off and reconnect.</string>
+    <string name="lay_screen_borrow_mode">Experimental: video during a screen loan</string>
+    <string name="lay_screen_borrow_pause">Pause (default)</string>
+    <string name="lay_screen_borrow_continue">Keep sending</string>
+    <string name="lay_screen_borrow_release">Release (dashboard)</string>
+    <string name="lay_screen_borrow_mode_desc">Choose one; reconnect to apply. Keep sending works with CarWith and the dashboard: an exclusive temporary loan keeps existing video transmission without requesting control; ordinary screen takeovers still pause. Release is dashboard-only and rebuilds on explicit return. Use Automatic. Test only while parked by manually opening the camera. The receiver may not hide incoming video; if it affects the camera, stop projection immediately, select Pause and reconnect. Do not test while driving.</string>
     <string name="lay_passat_return">Experimental: Passat return to CarPlay</string>
     <string name="lay_passat_off">Off</string>
     <string name="lay_passat_retry">Rebuild on fail</string>

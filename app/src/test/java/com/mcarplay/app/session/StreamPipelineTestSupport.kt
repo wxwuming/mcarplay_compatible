@@ -194,12 +194,13 @@ internal object StreamPipelineTestSupport {
         return AirPlayClient(endpoint, log = {})
     }
 
-    /** 用 [hooks] 记录输出，按 [width]、[height] 像素及实时归属 [phoneOwnsScreen] 创建发送计划并返回。 */
+    /** 用 [hooks] 记录输出，按 [width]、[height] 像素、实时归属 [phoneOwnsScreen] 与借用许可 [continueBorrow] 返回发送计划。 */
     fun plan(
         hooks: ScreenSenderHooks,
         width: Int = 1280,
         height: Int = 720,
         phoneOwnsScreen: () -> Boolean = { true },
+        continueBorrow: () -> Boolean = { false },
     ): ScreenSenderPlan =
         ScreenSenderPlan(
             host = "127.0.0.1",
@@ -213,6 +214,7 @@ internal object StreamPipelineTestSupport {
                     override fun requestKeyFrame(): Boolean = true
                 },
             phoneOwnsScreen = phoneOwnsScreen,
+            continueScreenBorrow = continueBorrow,
             hooks = hooks,
         )
 }

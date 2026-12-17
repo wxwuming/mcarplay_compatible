@@ -116,6 +116,70 @@ class VideoScreenOwnershipTest {
         }
     }
 
+    /** 热发送端失去许可、读取异常或已收尾时均回到暂停，无返回值。 */
+    @Test
+    fun activeSenderLosesBackgroundPermissionOnFailureRevocationAndShutdown() {
+        for (failure in listOf("revoked", "error", "quiescing", "stopped")) {
+            ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { receiver ->
+                val owns = AtomicBoolean(true)
+                var throwPermission = false
+                val allowed = AtomicBoolean(true)
+                val sender =
+                    admissionOnlySender(owns, receiver.localPort) {
+                        if (throwPermission) error("no permission")
+                        allowed.get()
+                    }
+                try {
+                    assertTrue(sender.start {})
+                    receiver.accept().use {
+                        assertTrue(sender.submitExternalFrame(keyFrame(0)))
+                        awaitFrames(sender, 1)
+                        owns.set(false)
+                        assertTrue(sender.admitScreenFrame(keyFrame = false, passthrough = true))
+                        when (failure) {
+                            "revoked" -> allowed.set(false)
+                            "error" -> throwPermission = true
+                            "quiescing" -> sender.quiesceForOrderlyStop()
+                            "stopped" -> sender.stop()
+                        }
+                        assertFalse(sender.admitScreenFrame(keyFrame = true, passthrough = true))
+                        assertEquals(1L, sender.framesSentTotal)
+                        assertFalse(sender.isPassthroughReprimePending)
+                    }
+                } finally {
+                    sender.stop()
+                }
+            }
+        }
+    }
+
+    /** 编码门控无论归还时先到 P 还是 IDR，都只设置编码配置重发标记，无返回值。 */
+    @Test
+    fun backgroundEncoderReturnAlwaysReprimesItsOwnConfiguration() {
+        for (directIdr in listOf(false, true)) {
+            ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { receiver ->
+                val owns = AtomicBoolean(true)
+                val sender = admissionOnlySender(owns, receiver.localPort) { true }
+                try {
+                    assertTrue(sender.start {})
+                    receiver.accept().use {
+                        assertTrue(sender.submitExternalFrame(keyFrame(0)))
+                        awaitFrames(sender, 1)
+                        owns.set(false)
+                        assertTrue(sender.admitScreenFrame(keyFrame = false, passthrough = false))
+                        assertFalse(sender.isEncoderReprimePending)
+                        owns.set(true)
+                        assertEquals(directIdr, sender.admitScreenFrame(keyFrame = directIdr, passthrough = false))
+                        assertTrue(sender.isEncoderReprimePending)
+                        assertFalse(sender.isPassthroughReprimePending)
+                    }
+                } finally {
+                    sender.stop()
+                }
+            }
+        }
+    }
+
     @Test
     fun senderPausesWhileCarOwnsScreenAndRetriesTheIdrRequest() {
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { receiver ->
@@ -222,10 +286,15 @@ class VideoScreenOwnershipTest {
         assertTrue(sender.admitScreenFrame(keyFrame = true, passthrough = false))
     }
 
-    private fun admissionOnlySender(phoneOwnsScreen: AtomicBoolean): VideoSender =
+    /** 用归属 [phoneOwnsScreen]、本地端口 [dataPort] 及借屏许可 [continueBorrow] 返回测试发送端。 */
+    private fun admissionOnlySender(
+        phoneOwnsScreen: AtomicBoolean,
+        dataPort: Int = 1,
+        continueBorrow: () -> Boolean = { false },
+    ): VideoSender =
         VideoSender(
             "127.0.0.1",
-            1,
+            dataPort,
             StreamFrameCipher.ChaCha(ByteArray(KEY_BYTES)),
             WIDTH,
             HEIGHT,
@@ -235,6 +304,7 @@ class VideoScreenOwnershipTest {
                     override fun requestKeyFrame(): Boolean = true
                 },
             phoneOwnsScreen = { phoneOwnsScreen.get() },
+            continueScreenBorrow = continueBorrow,
             uptimeMs = { 0 },
         )
 

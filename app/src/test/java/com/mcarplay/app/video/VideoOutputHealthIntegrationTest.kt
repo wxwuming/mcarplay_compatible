@@ -1,3 +1,4 @@
+/** 验证真实视频发送端在写阻塞、借屏、暂停和收尾时的独立健康监测。 */
 package com.mcarplay.app.video
 
 import com.mcarplay.app.airplay.StreamFrameCipher
@@ -320,13 +321,20 @@ class VideoOutputHealthIntegrationTest {
         }
     }
 
+    /** 正常输出和借屏持续输出都必须识别真实写阻塞且不追加关键帧，无返回值。 */
     @Test
     fun blockedSocketWriteIsReportedAndNeverRequestsAKeyFrame() {
+        for (borrowed in listOf(false, true)) assertBlockedSocketWrite(borrowed)
+    }
+
+    /** 按 [borrowed] 切换持屏状态，回放写阻塞并验证监测未被后台许可屏蔽，无返回值。 */
+    private fun assertBlockedSocketWrite(borrowed: Boolean) {
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { receiver ->
             val clock = AtomicLong(1_000)
             val keyFrameRequests = AtomicInteger()
             val logs = CopyOnWriteArrayList<String>()
-            val sender = passthroughSender(receiver, clock, keyFrameRequests, logs)
+            val ownsScreen = AtomicBoolean(true)
+            val sender = passthroughSender(receiver, clock, keyFrameRequests, logs, ownsScreen, continueBorrow = borrowed)
             try {
                 // start() 内部发起连接；必须先 start 再 accept，否则 accept 会永久等待
                 assertTrue(sender.start {})
@@ -336,9 +344,11 @@ class VideoOutputHealthIntegrationTest {
                     // 先成功写一小帧，让看门狗进入「已有输出」状态
                     assertTrue(sender.submitExternalFrame(keyFrame(1)))
                     assertTrue("the first frame must be written", awaitCondition { sender.framesSentTotal >= 1 })
+                    ownsScreen.set(!borrowed)
 
                     // 远超发送缓冲的访问单元：drain 线程会卡在这次 write 内
                     assertTrue(sender.submitExternalFrame(hugeFrame(4 * 1024 * 1024)))
+                    assertTrue("the write must actually be in flight", awaitCondition { sender.isHealthWriteInFlightForTest() })
                     // 写阻塞后才推进时钟：若看门狗把停滞误判成编码器故障，就会请求关键帧
                     clock.addAndGet(6_000)
                     assertTrue(
@@ -435,6 +445,7 @@ class VideoOutputHealthIntegrationTest {
         keyFrameRequests: AtomicInteger,
         logs: MutableList<String>,
         ownsScreen: AtomicBoolean = AtomicBoolean(true),
+        continueBorrow: Boolean = false,
     ): VideoSender =
         VideoSender(
             host = "127.0.0.1",
@@ -451,6 +462,7 @@ class VideoOutputHealthIntegrationTest {
                     }
                 },
             phoneOwnsScreen = { ownsScreen.get() },
+            continueScreenBorrow = { continueBorrow },
             uptimeMs = { clock.get() },
         )
 

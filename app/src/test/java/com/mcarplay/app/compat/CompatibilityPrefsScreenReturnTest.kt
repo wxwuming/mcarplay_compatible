@@ -32,15 +32,31 @@ class CompatibilityPrefsScreenReturnTest {
         settings().edit().clear().commit()
     }
 
-    /** 验证借屏开关默认关闭、可回退且不覆盖已有回屏策略，无返回值。 */
+    /** 验证默认暂停、三选一持久化及回退旧版本时不能同时打开释放，无返回值。 */
     @Test
     fun borrowReleaseIsOffByDefaultAndIndependentOfReturnStrategy() {
-        assertFalse(CompatibilityPrefs.screenBorrowRelease(context))
-        CompatibilityPrefs.setScreenBorrowRelease(context, true)
-        assertTrue(CompatibilityPrefs.screenBorrowRelease(context))
+        assertEquals(ScreenBorrowMode.PAUSE, CompatibilityPrefs.screenBorrowMode(context))
+        ScreenBorrowMode.entries.forEach { mode ->
+            CompatibilityPrefs.setScreenBorrowMode(context, mode)
+            assertEquals(mode, CompatibilityPrefs.screenBorrowMode(context))
+            assertEquals(mode == ScreenBorrowMode.RELEASE, settings().getBoolean(BORROW_LEGACY_KEY, false))
+        }
         assertEquals(ScreenReturnStrategy.OFF, CompatibilityPrefs.screenReturnStrategy(context))
-        CompatibilityPrefs.setScreenBorrowRelease(context, false)
-        assertFalse(CompatibilityPrefs.screenBorrowRelease(context))
+        CompatibilityPrefs.setScreenBorrowMode(context, ScreenBorrowMode.PAUSE)
+        assertEquals(ScreenBorrowMode.PAUSE, CompatibilityPrefs.screenBorrowMode(context))
+    }
+
+    /** 原释放开关只迁移为释放；新键优先，冲突或非法值不能同时激活两个实验，无返回值。 */
+    @Test
+    fun legacyReleaseAndConflictingSettingsNeverEnableBothExperiments() {
+        settings().edit().putBoolean(BORROW_LEGACY_KEY, true).commit()
+        assertEquals(ScreenBorrowMode.RELEASE, CompatibilityPrefs.screenBorrowMode(context))
+        settings().edit().putString(BORROW_KEY, ScreenBorrowMode.CONTINUE.key).commit()
+        assertEquals(ScreenBorrowMode.CONTINUE, CompatibilityPrefs.screenBorrowMode(context))
+        for (unknown in listOf("", "CONTINUE", "invalid")) {
+            settings().edit().putString(BORROW_KEY, unknown).commit()
+            assertEquals(ScreenBorrowMode.PAUSE, CompatibilityPrefs.screenBorrowMode(context))
+        }
     }
 
     @Test
@@ -89,6 +105,12 @@ class CompatibilityPrefsScreenReturnTest {
     private companion object {
         const val PREFS_NAME = "settings"
         const val LEGACY_KEY = "compat_passat_return_strategy"
+
+        /** 旧版本释放视频流偏好键。 */
+        const val BORROW_LEGACY_KEY = "compat_screen_borrow_release"
+
+        /** 新版本互斥借屏策略键。 */
+        const val BORROW_KEY = "compat_screen_borrow_mode"
         const val UNRELATED_KEY = "unrelated_key"
         const val UNRELATED_VALUE = "kept"
     }

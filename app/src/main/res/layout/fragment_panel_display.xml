@@ -447,12 +447,12 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="@string/lay_screen_borrow_release"
+            android:text="@string/lay_screen_borrow_mode"
             android:textColor="@color/ui_text"
             android:textSize="14sp" />
 
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:background="@drawable/bg_segment"
@@ -460,24 +460,43 @@
             android:padding="3dp">
 
             <TextView
-                android:id="@+id/btnScreenBorrowReleaseOn"
+                android:id="@+id/btnScreenBorrowPause"
                 style="@style/Widget.Ui.DisplayChoice"
-                android:text="@string/lay_on" />
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:minHeight="48dp"
+                android:paddingHorizontal="8dp"
+                android:text="@string/lay_screen_borrow_pause" />
 
             <TextView
-                android:id="@+id/btnScreenBorrowReleaseOff"
+                android:id="@+id/btnScreenBorrowContinue"
                 style="@style/Widget.Ui.DisplayChoice"
+                android:layout_width="0dp"
                 android:layout_marginStart="2dp"
-                android:background="@drawable/bg_segment_sel"
-                android:text="@string/lay_off_short"
-                android:textColor="@color/ui_on_accent" />
+                android:layout_weight="1"
+                android:gravity="center"
+                android:minHeight="48dp"
+                android:paddingHorizontal="8dp"
+                android:text="@string/lay_screen_borrow_continue" />
+
+            <TextView
+                android:id="@+id/btnScreenBorrowRelease"
+                style="@style/Widget.Ui.DisplayChoice"
+                android:layout_width="0dp"
+                android:layout_marginStart="2dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:minHeight="48dp"
+                android:paddingHorizontal="8dp"
+                android:text="@string/lay_screen_borrow_release" />
         </LinearLayout>
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="@string/lay_screen_borrow_release_desc"
+            android:text="@string/lay_screen_borrow_mode_desc"
             android:textColor="@color/ui_text_secondary"
             android:textSize="12sp" />
 

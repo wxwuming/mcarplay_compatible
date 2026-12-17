@@ -403,6 +403,19 @@ object ReceiverCompatibility {
         enabled: Boolean,
     ): Boolean = enabled && preset != VehiclePreset.GENERIC && policy.screenReturn == ScreenReturnStrategy.OFF
 
+    /**
+     * 持续送帧实验仅依赖用户明确选择和已有回屏策略，不按品牌或 borrowID 匹配。
+     * @param policy 当前连接生效的回屏策略。
+     * @param preset 本轮手动预设，通用模式不启用实验。
+     * @param enabled 是否明确选择持续发送。
+     * @return 是否可按本轮有效借用令牌继续判断，已有流重建策略不被覆盖。
+     */
+    fun allowScreenBorrowContinue(
+        policy: Policy,
+        preset: VehiclePreset,
+        enabled: Boolean,
+    ): Boolean = allowScreenBorrowRelease(policy, preset, enabled) && !policy.rebuildScreenOnResourceReturn
+
     /** 手动奔驰预设的冲突守卫：厂商未知时放行，已知时必须自报 Mercedes-Benz。 */
     private fun manualMercedesAllowed(signals: ReceiverProfile.Signals): Boolean {
         val manufacturer = normalize(signals.manufacturer)

@@ -171,6 +171,7 @@ internal class StreamPipeline(
                 transcodeFromStart = plan.transcodeFromStart,
                 // 车机拿走主屏（原车界面、倒车影像等）时暂停屏幕视频，归还后从新的 IDR 恢复
                 phoneOwnsScreen = plan.phoneOwnsScreen,
+                continueScreenBorrow = { sender === created && plan.continueScreenBorrow() },
                 onScreenOutputSuspended = { suspended ->
                     if (suspended && sender === created) {
                         resumeOnFirstFrame = true
@@ -205,7 +206,7 @@ internal class StreamPipeline(
      * @param port 本轮身份和控制通道操作。
      * @param rebuildOnResourceReturn 是否使用原有的资源归还重建策略。
      * @param dashboard 自绘显示绑定；空表示 CarWith。
-     * @param releaseOnBorrow 是否允许自绘仪表盘启用本轮高约束借屏实验。
+     * @param releaseOnBorrow 是否允许自绘仪表盘启用本轮高约束借屏实验；默认使用计划快照。
      * @return 无，安装的操作由控制队列串行调用。
      */
     fun installRecovery(
@@ -218,7 +219,7 @@ internal class StreamPipeline(
         port: ScreenRecoveryPort,
         rebuildOnResourceReturn: Boolean = false,
         dashboard: DashboardScreenRecovery? = null,
-        releaseOnBorrow: Boolean = false,
+        releaseOnBorrow: Boolean = plan.releaseOnBorrow,
     ) {
         /** 返回待交接的显示或 CarLife 源是否仍属于本轮。 */
         fun sourceIsCurrent(): Boolean =
@@ -493,6 +494,10 @@ internal class ScreenSenderPlan(
     val hooks: ScreenSenderHooks,
     val transcodeOnGeometryMismatch: Boolean = false,
     val transcodeOnAspectMismatch: Boolean = false,
+    /** 与持屏权独立的本轮持续发送许可，由当前发送端再检查自身身份和实际出帧。 */
+    val continueScreenBorrow: () -> Boolean = { false },
+    /** 与持续发送共用同一偏好快照，不能同时启用释放实验。 */
+    val releaseOnBorrow: Boolean = false,
 )
 
 /**

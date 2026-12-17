@@ -62,6 +62,7 @@ import com.mcarplay.app.compat.CompatibilityPrefs
 import com.mcarplay.app.compat.ReceiverCompatibility
 import com.mcarplay.app.compat.ReceiverDetectionRuntime
 import com.mcarplay.app.compat.ReceiverObservation
+import com.mcarplay.app.compat.ScreenBorrowMode
 import com.mcarplay.app.compat.ScreenReturnPolicy
 import com.mcarplay.app.compat.ScreenReturnStrategy
 import com.mcarplay.app.compat.VehiclePreset
@@ -3817,14 +3818,16 @@ object SessionController {
      * [ReceiverCompatibility.withScreenReturnPreference] 内完成。
      * @param client 本轮控制连接。
      * @param preset 判定时的车型选项，安装借屏实验时与诊断共用快照。
+     * @param basePolicy 本轮已用于协商的基础策略；未提供时按当前控制连接解析。
      * @return 叠加用户回屏偏好后的本轮策略。
      */
     private fun currentScreenReturnPolicy(
         client: AirPlayClient,
         preset: VehiclePreset = VehiclePresetRuntime.current,
+        basePolicy: ReceiverCompatibility.Policy = client.receiverCompatibility(),
     ): ReceiverCompatibility.Policy =
         ReceiverCompatibility.withScreenReturnPreference(
-            client.receiverCompatibility(),
+            basePolicy,
             preset,
         ) { appContext?.let(CompatibilityPrefs::screenReturnStrategy) ?: ScreenReturnStrategy.OFF }
 
@@ -4868,15 +4871,19 @@ object SessionController {
                                         val scalePct = appContext?.let(DisplayPrefs::scalePercent) ?: 100
                                         val fps = appContext?.let(DisplayPrefs::fps) ?: 30
                                         val defaultRouteLogged = AtomicBoolean(false)
+                                        val preset = VehiclePresetRuntime.current
                                         return attemptScreenPlanFactory.build(
                                             attempt = attempt,
                                             client = client,
                                             setup = setup,
                                             host = host,
-                                            screenPolicy = screenPolicy,
+                                            screenPolicy = currentScreenReturnPolicy(client, preset, screenPolicy),
                                             useDashboard = useDashboard,
                                             scalePercent = scalePct,
                                             targetFps = fps,
+                                            borrowMode =
+                                                if (usb == null) CompatibilityPrefs.screenBorrowMode(context) else ScreenBorrowMode.PAUSE,
+                                            preset = preset,
                                             port =
                                                 object : AttemptScreenPlanPort {
                                                     override var lastEnvironmentSampleAtMs: Long
@@ -5019,15 +5026,6 @@ object SessionController {
                                         rebuildOnResourceReturn: Boolean,
                                         useDashboard: Boolean,
                                     ) {
-                                        val preset = VehiclePresetRuntime.current
-                                        val policy = currentScreenReturnPolicy(client, preset)
-                                        val enabled = CompatibilityPrefs.screenBorrowRelease(context)
-                                        val releaseOnBorrow =
-                                            useDashboard && ReceiverCompatibility.allowScreenBorrowRelease(policy, preset, enabled)
-                                        appendLog(
-                                            "COMPAT: 借屏释放实验 enabled=$enabled dashboard=$useDashboard preset=$preset " +
-                                                "screenReturn=${policy.screenReturn.key} active=$releaseOnBorrow",
-                                        )
                                         streamPipeline.installRecovery(
                                             plan = plan,
                                             client = client,
@@ -5036,7 +5034,6 @@ object SessionController {
                                             displayUuid = displayUuid,
                                             diagnosticAttempt = diagnosticAttempt,
                                             rebuildOnResourceReturn = rebuildOnResourceReturn,
-                                            releaseOnBorrow = releaseOnBorrow,
                                             dashboard =
                                                 if (useDashboard) {
                                                     object : DashboardScreenRecovery {

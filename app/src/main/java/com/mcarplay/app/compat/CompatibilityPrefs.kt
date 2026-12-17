@@ -18,6 +18,9 @@ object CompatibilityPrefs {
 
     /** 高约束借屏释放实验的布尔设置键。 */
     private const val KEY_SCREEN_BORROW_RELEASE = "compat_screen_borrow_release"
+
+    /** 互斥借屏视频策略的持久化键，优先于旧布尔设置。 */
+    private const val KEY_SCREEN_BORROW_MODE = "compat_screen_borrow_mode"
     private const val KEY_KNOWN_ORA03 = "compat_known_ora03_"
     private const val KEY_CHERY_DISABLE_BLUETOOTH = "compat_chery_disable_bluetooth"
     private const val KEY_TRANSCODE_ON_GEOMETRY_MISMATCH = "compat_transcode_geometry_mismatch"
@@ -119,19 +122,28 @@ object CompatibilityPrefs {
             .apply()
     }
 
-    /** 从 [context] 的本地设置读取借屏实验是否开启，默认返回 false。 */
-    fun screenBorrowRelease(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SCREEN_BORROW_RELEASE, false)
+    /** 从 [context] 读取互斥借屏策略；未选择时返回暂停，旧开关为真时只保留释放策略。 */
+    fun screenBorrowMode(context: Context): ScreenBorrowMode {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return if (prefs.contains(KEY_SCREEN_BORROW_MODE)) {
+            ScreenBorrowMode.fromKey(prefs.getString(KEY_SCREEN_BORROW_MODE, null))
+        } else if (prefs.getBoolean(KEY_SCREEN_BORROW_RELEASE, false)) {
+            ScreenBorrowMode.RELEASE
+        } else {
+            ScreenBorrowMode.PAUSE
+        }
+    }
 
-    /** 将 [enabled] 保存到 [context] 的本地借屏偏好，下次连接读取，无返回值。 */
-    fun setScreenBorrowRelease(
+    /** 在 [context] 原子保存互斥策略 [mode] 并同步旧版本的释放开关，下次连接读取，无返回值。 */
+    fun setScreenBorrowMode(
         context: Context,
-        enabled: Boolean,
+        mode: ScreenBorrowMode,
     ) {
         context
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putBoolean(KEY_SCREEN_BORROW_RELEASE, enabled)
+            .putString(KEY_SCREEN_BORROW_MODE, mode.key)
+            .putBoolean(KEY_SCREEN_BORROW_RELEASE, mode == ScreenBorrowMode.RELEASE)
             .apply()
     }
 
